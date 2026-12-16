@@ -11,6 +11,15 @@ pub enum RequestError {
 pub struct DecisionId(String);
 
 impl DecisionId {
+    /// Parses a decision ID using the final `.v` as the separator between the
+    /// namespace and version. The namespace must not be empty after trimming.
+    ///
+    /// The version must be a positive ASCII decimal: it consists of one or more
+    /// ASCII digits, with at least one nonzero digit. It is checked without
+    /// converting it to an integer.
+    ///
+    /// The input is preserved verbatim, including namespace whitespace and any
+    /// leading zeroes in the version.
     pub fn parse(s: &str) -> Result<Self, RequestError> {
         let (name, v) = s.rsplit_once(".v").ok_or(RequestError::Version)?;
         if name.trim().is_empty()
