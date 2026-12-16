@@ -227,6 +227,39 @@ impl<P: DecisionProvider + ?Sized> Registry<P> {
     }
 }
 
+fn failed(reason: FailureReason, provider: Option<ProviderIdentity>) -> DecisionOutcome {
+    DecisionOutcome::Failed { reason, provider }
+}
+
+impl<P: DecisionProvider + ?Sized> Registry<P> {
+    /// Dispatches only to the provider named by `id`. There is no fallback: an
+    /// unknown ID is `Unavailable` with no provider. Preflight (identity,
+    /// supported decisions, availability) runs before the provider is invoked.
+    ///
+    /// Intermediate dispatch: answers are not yet validated, and cancellation
+    /// and deadlines are not yet enforced.
+    pub async fn decide(
+        &self,
+        id: &str,
+        r: &DecisionRequest,
+    ) -> Result<DecisionOutcome, RequestError> {
+        let Some((_, p)) = self.entries.iter().find(|(k, _)| k == id) else {
+            return Ok(failed(FailureReason::Unavailable, None));
+        };
+        let d = p.descriptor();
+        if d.identity.provider_id != id {
+            return Ok(failed(FailureReason::InvalidOutput, None));
+        }
+        if !d.supported.is_empty() && !d.supported.contains(&r.decision) {
+            return Err(RequestError::Unsupported);
+        }
+        if matches!(d.availability, Availability::Unavailable { .. }) {
+            return Ok(failed(FailureReason::Unavailable, Some(d.identity)));
+        }
+        Ok(p.decide(r).await)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

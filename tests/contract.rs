@@ -175,3 +175,87 @@ fn registration() {
     fn shared<T: Send + Sync>(_: T) {}
     shared(SendRegistry::default());
 }
+
+fn failure(reason: FailureReason, id: Option<&str>) -> DecisionOutcome {
+    DecisionOutcome::Failed {
+        reason,
+        provider: id.map(identity),
+    }
+}
+
+#[test]
+fn selection() {
+    let mut reg = SendRegistry::default();
+    let first = probe("first", choose("first", "red"));
+    let count = first.2.clone();
+    let mut off = probe("off", choose("off", "red"));
+    let off_count = off.2.clone();
+    off.0.availability = Availability::Unavailable {
+        reason: "disabled".into(),
+    };
+    let mut wrong = probe("wrong", choose("wrong", "red"));
+    let wrong_count = wrong.2.clone();
+    wrong
+        .0
+        .supported
+        .push(DecisionId::parse("other.v1").unwrap());
+    for p in [first, off, wrong, probe("b", choose("b", "blue"))] {
+        reg.register(Box::new(p)).unwrap();
+    }
+    let r = request();
+    assert_eq!(
+        block_on(movable(reg.decide("b", &r))),
+        Ok(choose("b", "blue"))
+    );
+    assert_eq!(
+        block_on(reg.decide("unknown", &r)),
+        Ok(failure(FailureReason::Unavailable, None))
+    );
+    assert_eq!(
+        block_on(reg.decide("off", &r)),
+        Ok(failure(FailureReason::Unavailable, Some("off")))
+    );
+    assert_eq!(
+        block_on(reg.decide("wrong", &r)),
+        Err(RequestError::Unsupported)
+    );
+    for n in [count, off_count, wrong_count] {
+        assert_eq!(n.load(SeqCst), 0);
+    }
+}
+
+/// Reports a different provider ID once the shared flag is set, which can
+/// happen after registration for a provider with dynamic metadata.
+struct Drifting(Probe, Arc<std::sync::atomic::AtomicBool>);
+
+impl DecisionProvider for Drifting {
+    fn descriptor(&self) -> ProviderDescriptor {
+        let mut d = self.0.descriptor();
+        if self.1.load(SeqCst) {
+            d.identity.provider_id = "impostor".into();
+        }
+        d
+    }
+    fn decide<'a>(&'a self, r: &'a DecisionRequest) -> BoxFuture<'a, DecisionOutcome> {
+        self.0.decide(r)
+    }
+}
+
+#[test]
+fn identity_mismatch_is_invalid_output_without_dispatch() {
+    let inner = probe("p", choose("p", "red"));
+    let count = inner.2.clone();
+    let drift = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut reg = Registry::new();
+    reg.register(Box::new(Drifting(inner, drift.clone())))
+        .unwrap();
+    let r = request();
+    assert_eq!(block_on(reg.decide("p", &r)), Ok(choose("p", "red")));
+    assert_eq!(count.load(SeqCst), 1);
+    drift.store(true, SeqCst);
+    assert_eq!(
+        block_on(reg.decide("p", &r)),
+        Ok(failure(FailureReason::InvalidOutput, None))
+    );
+    assert_eq!(count.load(SeqCst), 1);
+}
