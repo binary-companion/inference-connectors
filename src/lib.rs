@@ -128,7 +128,9 @@ pub struct ProviderIdentity {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FailureReason {
     Unavailable,
+    /// The registry observed the host deadline or timer.
     TimedOut,
+    /// The registry observed host cancellation.
     Cancelled,
     Refused,
     InvalidOutput,
@@ -316,7 +318,11 @@ fn checked(r: &DecisionRequest, id: ProviderIdentity, out: DecisionOutcome) -> D
         DecisionOutcome::Failed { reason, provider }
             if provider.as_ref().is_none_or(|p| *p == id) =>
         {
-            failed(reason.clone(), Some(id))
+            let reason = match reason {
+                FailureReason::TimedOut | FailureReason::Cancelled => FailureReason::ProviderError,
+                other => other.clone(),
+            };
+            failed(reason, Some(id))
         }
         _ => failed(FailureReason::InvalidOutput, Some(id)),
     }
