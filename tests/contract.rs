@@ -327,3 +327,54 @@ proptest! {
         prop_assert_eq!(answer(&r, choose("p", &s)), expected);
     }
 }
+
+use futures::{FutureExt, channel::oneshot, future::Shared};
+type Signal = Shared<oneshot::Receiver<()>>;
+struct Signals {
+    cancel: Signal,
+    timer: Signal,
+    expected: Instant,
+}
+impl RequestControl for Signals {
+    fn cancelled(&self) -> BoxFuture<'_, ()> {
+        let rx = self.cancel.clone();
+        Box::pin(async move { rx.await.unwrap() })
+    }
+    fn sleep_until(&self, d: Instant) -> BoxFuture<'_, ()> {
+        assert_eq!(d, self.expected);
+        let rx = self.timer.clone();
+        Box::pin(async move { rx.await.unwrap() })
+    }
+}
+fn controlled() -> (DecisionRequest, oneshot::Sender<()>, oneshot::Sender<()>) {
+    let mut r = request();
+    let (cancel, c) = oneshot::channel();
+    let (timer, t) = oneshot::channel();
+    r.policy.control = Arc::new(Signals {
+        cancel: c.shared(),
+        timer: t.shared(),
+        expected: r.policy.deadline,
+    });
+    (r, cancel, timer)
+}
+#[test]
+fn stopped_before_start() {
+    let p = probe("p", choose("p", "red"));
+    let n = p.2.clone();
+    let mut reg = Registry::new();
+    reg.register(Box::new(p)).unwrap();
+    let (r, c, t) = controlled();
+    c.send(()).unwrap();
+    t.send(()).unwrap();
+    assert_eq!(
+        block_on(reg.decide("p", &r)),
+        Ok(failure(FailureReason::Cancelled, Some("p")))
+    );
+    let mut expired = request();
+    expired.policy.deadline = Instant::now();
+    assert_eq!(
+        block_on(reg.decide("p", &expired)),
+        Ok(failure(FailureReason::TimedOut, Some("p")))
+    );
+    assert_eq!(n.load(SeqCst), 0);
+}

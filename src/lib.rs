@@ -236,8 +236,9 @@ impl<P: DecisionProvider + ?Sized> Registry<P> {
     /// unknown ID is `Unavailable` with no provider. Preflight (identity,
     /// supported decisions, availability) runs before the provider is invoked.
     ///
-    /// Answers are validated by `checked`; cancellation and deadlines are not
-    /// yet enforced.
+    /// A request already cancelled or past its deadline never reaches the
+    /// provider (cancellation wins ties). Answers are validated by `checked`;
+    /// mid-flight cancellation and timeout are not yet enforced.
     pub async fn decide(
         &self,
         id: &str,
@@ -255,6 +256,20 @@ impl<P: DecisionProvider + ?Sized> Registry<P> {
         }
         if matches!(d.availability, Availability::Unavailable { .. }) {
             return Ok(failed(FailureReason::Unavailable, Some(d.identity)));
+        }
+        let mut cancel = r.policy.control.cancelled();
+        let mut timer = r.policy.control.sleep_until(r.policy.deadline);
+        let mut stop = |cx: &mut std::task::Context<'_>| {
+            if cancel.as_mut().poll(cx).is_ready() {
+                Some(FailureReason::Cancelled)
+            } else if Instant::now() >= r.policy.deadline || timer.as_mut().poll(cx).is_ready() {
+                Some(FailureReason::TimedOut)
+            } else {
+                None
+            }
+        };
+        if let Some(reason) = std::future::poll_fn(|cx| std::task::Poll::Ready(stop(cx))).await {
+            return Ok(failed(reason, Some(d.identity)));
         }
         Ok(checked(r, d.identity, p.decide(r).await))
     }
