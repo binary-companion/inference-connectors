@@ -237,8 +237,11 @@ impl<P: DecisionProvider + ?Sized> Registry<P> {
     /// supported decisions, availability) runs before the provider is invoked.
     ///
     /// A request already cancelled or past its deadline never reaches the
-    /// provider (cancellation wins ties). Answers are validated by `checked`;
-    /// mid-flight cancellation and timeout are not yet enforced.
+    /// provider (cancellation wins ties). In flight, the provider future is
+    /// raced against cancellation and the deadline; dropping the returned
+    /// future drops the provider future. Enforcement is cooperative: a provider
+    /// that blocks inside `poll` cannot be preempted. Answers are validated by
+    /// `checked`.
     pub async fn decide(
         &self,
         id: &str,
@@ -271,7 +274,29 @@ impl<P: DecisionProvider + ?Sized> Registry<P> {
         if let Some(reason) = std::future::poll_fn(|cx| std::task::Poll::Ready(stop(cx))).await {
             return Ok(failed(reason, Some(d.identity)));
         }
-        Ok(checked(r, d.identity, p.decide(r).await))
+        let mut work = p.decide(r);
+        // Race the provider against both signals. `stop` is checked first on
+        // every poll (cancellation wins ties) and again after the provider
+        // completes, so a result that raced a signal is discarded. The poll_fn
+        // returns Ready exactly once, so no future is polled after completion.
+        let result = std::future::poll_fn(|cx| {
+            use std::task::Poll;
+            if let Some(reason) = stop(cx) {
+                return Poll::Ready(Err(reason));
+            }
+            match work.as_mut().poll(cx) {
+                Poll::Pending => Poll::Pending,
+                Poll::Ready(out) => Poll::Ready(match stop(cx) {
+                    Some(reason) => Err(reason),
+                    None => Ok(out),
+                }),
+            }
+        })
+        .await;
+        Ok(match result {
+            Ok(out) => checked(r, d.identity, out),
+            Err(reason) => failed(reason, Some(d.identity)),
+        })
     }
 }
 

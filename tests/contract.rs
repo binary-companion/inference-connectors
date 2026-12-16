@@ -378,3 +378,91 @@ fn stopped_before_start() {
     );
     assert_eq!(n.load(SeqCst), 0);
 }
+
+use futures::task::{ArcWake, waker};
+use std::{
+    future::Future,
+    sync::Mutex,
+    task::{Context, Poll},
+};
+struct WakeCount(AtomicUsize);
+impl ArcWake for WakeCount {
+    fn wake_by_ref(s: &Arc<Self>) {
+        s.0.fetch_add(1, SeqCst);
+    }
+}
+struct Host(
+    Mutex<Option<oneshot::Receiver<DecisionOutcome>>>,
+    Arc<AtomicUsize>,
+);
+struct Guard(Arc<AtomicUsize>);
+impl Drop for Guard {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, SeqCst);
+    }
+}
+impl DecisionProvider for Host {
+    fn descriptor(&self) -> ProviderDescriptor {
+        descriptor("host")
+    }
+    fn decide<'a>(&'a self, _: &'a DecisionRequest) -> BoxFuture<'a, DecisionOutcome> {
+        let rx = self.0.lock().unwrap().take().unwrap();
+        let guard = Guard(self.1.clone());
+        Box::pin(async move {
+            let _guard = guard;
+            rx.await.unwrap()
+        })
+    }
+}
+#[test]
+fn pending_host() {
+    for mode in ["cancel", "timeout", "drop", "tie", "complete"] {
+        let (r, c, t) = controlled();
+        let (tx, rx) = oneshot::channel();
+        let drops = Arc::new(AtomicUsize::new(0));
+        let mut reg = SendRegistry::default();
+        reg.register(Box::new(Host(Mutex::new(Some(rx)), drops.clone())))
+            .unwrap();
+        let count = Arc::new(WakeCount(AtomicUsize::new(0)));
+        let w = waker(count.clone());
+        let mut cx = Context::from_waker(&w);
+        let mut f = Box::pin(movable(reg.decide("host", &r)));
+        assert!(f.as_mut().poll(&mut cx).is_pending());
+        assert_eq!(drops.load(SeqCst), 0);
+        let mut sender = Some(tx);
+        let ok = choose("host", "green");
+        count.0.store(0, SeqCst);
+        if mode != "drop" {
+            if mode == "tie" || mode == "complete" {
+                let s = sender.take().unwrap();
+                let value = ok.clone();
+                std::thread::spawn(move || s.send(value).unwrap())
+                    .join()
+                    .unwrap();
+            }
+            let expected = match mode {
+                "complete" => ok.clone(),
+                "timeout" => {
+                    t.send(()).unwrap();
+                    failure(FailureReason::TimedOut, Some("host"))
+                }
+                _ => {
+                    c.send(()).unwrap();
+                    failure(FailureReason::Cancelled, Some("host"))
+                }
+            };
+            assert!(count.0.load(SeqCst) > 0, "{mode}: no wake");
+            assert_eq!(
+                f.as_mut().poll(&mut cx),
+                Poll::Ready(Ok(expected)),
+                "{mode}"
+            );
+        }
+        drop(f);
+        assert_eq!(drops.load(SeqCst), 1, "{mode}");
+        if let Some(s) = sender {
+            assert!(s.send(ok).is_err());
+        }
+        assert_eq!(drops.load(SeqCst), 1, "{mode}");
+    }
+}
