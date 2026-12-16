@@ -85,14 +85,16 @@ fn verdict_matrix() {
     ] {
         assert_eq!(answer(&r, bad), invalid);
     }
-    for reason in [
-        Unavailable,
-        TimedOut,
-        Cancelled,
-        Refused,
-        InvalidOutput,
-        ProviderError,
-    ] {
+    for reason in [TimedOut, Cancelled] {
+        for provider in [Some("p"), None] {
+            assert_eq!(
+                answer(&r, failure(reason.clone(), provider)),
+                failure(ProviderError, Some("p")),
+            );
+        }
+        assert_eq!(answer(&r, failure(reason, Some("other"))), invalid);
+    }
+    for reason in [Unavailable, Refused, InvalidOutput, ProviderError] {
         let f = failure(reason, Some("p"));
         assert_eq!(answer(&r, f.clone()), f);
     }
