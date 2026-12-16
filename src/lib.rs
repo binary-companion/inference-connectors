@@ -36,3 +36,43 @@ impl DecisionId {
         &self.0
     }
 }
+
+/// A choice identifier. The inner string is public so that invalid provider
+/// output can still be represented; only [`Choices`] validates identifiers.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ChoiceId(pub String);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choice {
+    pub id: ChoiceId,
+    pub description: String,
+}
+
+/// A validated finite choice set: at least two choices, each with a non-empty
+/// ID of ASCII alphanumerics, `_`, `.` or `-`, unique (case-sensitive).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choices(Vec<Choice>);
+
+impl Choices {
+    pub fn new(choices: Vec<Choice>) -> Result<Self, RequestError> {
+        let mut seen = std::collections::HashSet::new();
+        if choices.len() < 2
+            || choices.iter().any(|c| {
+                c.id.0.is_empty()
+                    || !c
+                        .id
+                        .0
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+                    || !seen.insert(&c.id)
+            })
+        {
+            return Err(RequestError::Choices);
+        }
+        Ok(Self(choices))
+    }
+
+    pub fn items(&self) -> &[Choice] {
+        &self.0
+    }
+}
