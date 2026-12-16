@@ -259,3 +259,71 @@ fn identity_mismatch_is_invalid_output_without_dispatch() {
     );
     assert_eq!(count.load(SeqCst), 1);
 }
+
+fn answer(r: &DecisionRequest, out: DecisionOutcome) -> DecisionOutcome {
+    let mut reg = Registry::new();
+    reg.register(Box::new(probe("p", out))).unwrap();
+    block_on(reg.decide("p", r)).unwrap()
+}
+
+#[test]
+fn verdict_matrix() {
+    use FailureReason::*;
+    let mut r = request();
+    let invalid = failure(InvalidOutput, Some("p"));
+    let abstain = DecisionOutcome::Abstained {
+        provider: identity("p"),
+    };
+    for bad in [
+        choose("p", "RED"),
+        choose("p", "red "),
+        choose("other", "red"),
+        abstain.clone(),
+        failure(Refused, Some("other")),
+    ] {
+        assert_eq!(answer(&r, bad), invalid);
+    }
+    for reason in [
+        Unavailable,
+        TimedOut,
+        Cancelled,
+        Refused,
+        InvalidOutput,
+        ProviderError,
+    ] {
+        let f = failure(reason, Some("p"));
+        assert_eq!(answer(&r, f.clone()), f);
+    }
+    r.decision = DecisionId::parse("example.needs_review.v2").unwrap();
+    r.question = "Does this draft need human review?".into();
+    r.evidence = vec![EvidenceItem("Draft lacks source attribution".into())];
+    r.choices = options(&["yes", "no", "unsure"]).unwrap();
+    assert_eq!(answer(&r, choose("p", "unsure")), choose("p", "unsure"));
+    r.policy.allow_abstention = true;
+    assert_eq!(answer(&r, abstain.clone()), abstain);
+}
+
+use proptest::prelude::*;
+proptest! {
+    #[test]
+    fn verdict_membership(
+        ids in prop::collection::btree_set("[a-zA-Z0-9_.-]{1,16}", 2..20),
+        raw in any::<String>(),
+        member in any::<bool>(),
+    ) {
+        let mut r = request();
+        r.choices = Choices::new(
+            ids.iter()
+                .map(|s| Choice { id: ChoiceId(s.clone()), description: s.clone() })
+                .collect(),
+        )
+        .unwrap();
+        let s = if member { ids.first().unwrap().clone() } else { raw };
+        let expected = if ids.contains(&s) {
+            choose("p", &s)
+        } else {
+            failure(FailureReason::InvalidOutput, Some("p"))
+        };
+        prop_assert_eq!(answer(&r, choose("p", &s)), expected);
+    }
+}

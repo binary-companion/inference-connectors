@@ -236,8 +236,8 @@ impl<P: DecisionProvider + ?Sized> Registry<P> {
     /// unknown ID is `Unavailable` with no provider. Preflight (identity,
     /// supported decisions, availability) runs before the provider is invoked.
     ///
-    /// Intermediate dispatch: answers are not yet validated, and cancellation
-    /// and deadlines are not yet enforced.
+    /// Answers are validated by `checked`; cancellation and deadlines are not
+    /// yet enforced.
     pub async fn decide(
         &self,
         id: &str,
@@ -256,7 +256,29 @@ impl<P: DecisionProvider + ?Sized> Registry<P> {
         if matches!(d.availability, Availability::Unavailable { .. }) {
             return Ok(failed(FailureReason::Unavailable, Some(d.identity)));
         }
-        Ok(p.decide(r).await)
+        Ok(checked(r, d.identity, p.decide(r).await))
+    }
+}
+
+/// Accepts a provider answer only if it names the dispatched identity and, for
+/// a choice, an exact member of the request's choices. Anything else is
+/// `InvalidOutput`. A failure always carries the dispatched identity.
+fn checked(r: &DecisionRequest, id: ProviderIdentity, out: DecisionOutcome) -> DecisionOutcome {
+    match &out {
+        DecisionOutcome::Chosen { choice, provider }
+            if *provider == id && r.choices.items().iter().any(|c| c.id == *choice) =>
+        {
+            out
+        }
+        DecisionOutcome::Abstained { provider } if *provider == id && r.policy.allow_abstention => {
+            out
+        }
+        DecisionOutcome::Failed { reason, provider }
+            if provider.as_ref().is_none_or(|p| *p == id) =>
+        {
+            failed(reason.clone(), Some(id))
+        }
+        _ => failed(FailureReason::InvalidOutput, Some(id)),
     }
 }
 
