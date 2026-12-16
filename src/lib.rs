@@ -357,3 +357,20 @@ mod tests {
         assert_eq!(reg.entries[0].1.descriptor().identity.model_id, "original");
     }
 }
+
+#[cfg(feature = "fake")]
+pub mod fake {
+    use super::*;
+    pub struct FakeProvider {
+        pub descriptor: ProviderDescriptor,
+        pub output: DecisionOutcome,
+    }
+    impl DecisionProvider for FakeProvider {
+        fn descriptor(&self) -> ProviderDescriptor {
+            self.descriptor.clone()
+        }
+        fn decide<'a>(&'a self, _: &'a DecisionRequest) -> BoxFuture<'a, DecisionOutcome> {
+            Box::pin(std::future::ready(self.output.clone()))
+        }
+    }
+}
