@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+use std::{future::Future, pin::Pin, sync::Arc, time::Instant};
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RequestError {
     Version,
@@ -75,4 +77,44 @@ impl Choices {
     pub fn items(&self) -> &[Choice] {
         &self.0
     }
+}
+
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// Caller-supplied wake sources for one request: cancellation and deadline
+/// timing. Waits must wake on signal, tolerate drop and never block.
+/// Cancellation is sticky: once signalled, every later `cancelled()` completes.
+pub trait RequestControl: Send + Sync {
+    fn cancelled(&self) -> BoxFuture<'_, ()>;
+    fn sleep_until(&self, deadline: Instant) -> BoxFuture<'_, ()>;
+}
+
+/// Caller policy for a request. Abstention is rejected unless the caller opts
+/// in: [`RequestPolicy::new`] sets `allow_abstention` to `false`.
+pub struct RequestPolicy {
+    pub deadline: Instant,
+    pub control: Arc<dyn RequestControl>,
+    pub allow_abstention: bool,
+}
+
+impl RequestPolicy {
+    pub fn new(deadline: Instant, control: Arc<dyn RequestControl>) -> Self {
+        Self {
+            deadline,
+            control,
+            allow_abstention: false,
+        }
+    }
+}
+
+/// Untrusted evidence. It is kept apart from instructions and must never be
+/// concatenated into [`DecisionRequest::question`].
+pub struct EvidenceItem(pub String);
+
+pub struct DecisionRequest {
+    pub decision: DecisionId,
+    pub question: String,
+    pub choices: Choices,
+    pub evidence: Vec<EvidenceItem>,
+    pub policy: RequestPolicy,
 }
