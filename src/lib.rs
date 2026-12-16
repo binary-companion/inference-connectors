@@ -183,3 +183,82 @@ pub trait DecisionProvider {
     fn descriptor(&self) -> ProviderDescriptor;
     fn decide<'a>(&'a self, req: &'a DecisionRequest) -> BoxFuture<'a, DecisionOutcome>;
 }
+
+/// Returned when a provider ID is already registered. The earlier entry is
+/// kept; registration never replaces or shadows it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct DuplicateProvider;
+
+/// Explicit host-owned provider registry. Entry order is for inspection only
+/// and is never a selection or trust order.
+pub struct Registry<P: DecisionProvider + ?Sized = dyn DecisionProvider> {
+    entries: Vec<(String, Box<P>)>,
+}
+
+/// Registry specialization whose providers are `Send + Sync`.
+pub type SendRegistry = Registry<dyn DecisionProvider + Send + Sync>;
+
+impl Registry {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl<P: DecisionProvider + ?Sized> Default for Registry<P> {
+    fn default() -> Self {
+        Self {
+            entries: Vec::new(),
+        }
+    }
+}
+
+impl<P: DecisionProvider + ?Sized> Registry<P> {
+    pub fn ids(&self) -> impl Iterator<Item = &str> {
+        self.entries.iter().map(|(id, _)| id.as_str())
+    }
+
+    pub fn register(&mut self, p: Box<P>) -> Result<(), DuplicateProvider> {
+        let id = p.descriptor().identity.provider_id;
+        if self.ids().any(|s| s == id) {
+            return Err(DuplicateProvider);
+        }
+        self.entries.push((id, p));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Fixed(&'static str);
+    impl DecisionProvider for Fixed {
+        fn descriptor(&self) -> ProviderDescriptor {
+            ProviderDescriptor {
+                identity: ProviderIdentity {
+                    provider_id: "b".into(),
+                    model_id: self.0.into(),
+                },
+                execution: ExecutionLocation::OnDevice,
+                capabilities: Capabilities::new(),
+                availability: Availability::Available,
+                supported: vec![],
+            }
+        }
+        fn decide<'a>(&'a self, _: &'a DecisionRequest) -> BoxFuture<'a, DecisionOutcome> {
+            unreachable!("registration tests never dispatch")
+        }
+    }
+
+    #[test]
+    fn duplicate_keeps_original_entry() {
+        let mut reg = Registry::new();
+        reg.register(Box::new(Fixed("original"))).unwrap();
+        assert_eq!(
+            reg.register(Box::new(Fixed("second"))),
+            Err(DuplicateProvider)
+        );
+        assert_eq!(reg.entries.len(), 1);
+        assert_eq!(reg.entries[0].1.descriptor().identity.model_id, "original");
+    }
+}

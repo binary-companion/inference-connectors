@@ -140,3 +140,38 @@ fn local_provider() {
     );
     assert!(p.descriptor().capabilities["structured_choices"]);
 }
+
+struct Probe(
+    ProviderDescriptor,
+    DecisionOutcome,
+    Arc<std::sync::atomic::AtomicUsize>,
+);
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+fn probe(id: &str, out: DecisionOutcome) -> Probe {
+    Probe(descriptor(id), out, Arc::new(AtomicUsize::new(0)))
+}
+impl DecisionProvider for Probe {
+    fn descriptor(&self) -> ProviderDescriptor {
+        self.0.clone()
+    }
+    fn decide<'a>(&'a self, _: &'a DecisionRequest) -> BoxFuture<'a, DecisionOutcome> {
+        self.2.fetch_add(1, SeqCst);
+        Box::pin(std::future::ready(self.1.clone()))
+    }
+}
+
+#[test]
+fn registration() {
+    let mut reg = Registry::new();
+    reg.register(Box::new(Local(std::rc::Rc::new("local".into()))))
+        .unwrap();
+    reg.register(Box::new(probe("b", choose("b", "blue"))))
+        .unwrap();
+    assert_eq!(
+        reg.register(Box::new(probe("b", choose("b", "red")))),
+        Err(DuplicateProvider)
+    );
+    assert_eq!(reg.ids().collect::<Vec<_>>(), ["local", "b"]);
+    fn shared<T: Send + Sync>(_: T) {}
+    shared(SendRegistry::default());
+}
