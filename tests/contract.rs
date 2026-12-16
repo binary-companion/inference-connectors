@@ -45,7 +45,10 @@ fn finite() {
     assert!(options(&["A", "a"]).is_ok());
 }
 
-use std::{sync::Arc, time::Instant};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 #[test]
 fn separated() {
@@ -340,4 +343,71 @@ fn pending_host() {
         }
         assert_eq!(drops.load(SeqCst), 1, "{mode}");
     }
+}
+
+/// A provider that fires the host's cancel signal inside its own poll and then
+/// returns a perfectly valid `Chosen`. Without the post-work recheck in
+/// `Registry::decide`, that `Chosen` would be returned despite the request
+/// having been cancelled during the poll.
+struct CancelsWhilePolling {
+    sender: Mutex<Option<oneshot::Sender<()>>>,
+}
+impl DecisionProvider for CancelsWhilePolling {
+    fn descriptor(&self) -> ProviderDescriptor {
+        descriptor("p")
+    }
+    fn decide<'a>(&'a self, _: &'a DecisionRequest) -> BoxFuture<'a, DecisionOutcome> {
+        Box::pin(std::future::poll_fn(move |_| {
+            if let Some(s) = self.sender.lock().unwrap().take() {
+                let _ = s.send(());
+            }
+            std::task::Poll::Ready(choose("p", "red"))
+        }))
+    }
+}
+#[test]
+fn cancel_during_poll_discards_chosen() {
+    let (r, c, _t) = controlled();
+    let mut reg = SendRegistry::default();
+    reg.register(Box::new(CancelsWhilePolling {
+        sender: Mutex::new(Some(c)),
+    }))
+    .unwrap();
+    assert_eq!(
+        block_on(reg.decide("p", &r)),
+        Ok(failure(FailureReason::Cancelled, Some("p")))
+    );
+}
+
+/// A provider that blocks past the deadline inside its own poll and then
+/// returns a valid `Chosen`. The post-work recheck must convert that into
+/// `TimedOut` rather than returning the late choice.
+struct BlocksPastDeadline {
+    sleep: Duration,
+}
+impl DecisionProvider for BlocksPastDeadline {
+    fn descriptor(&self) -> ProviderDescriptor {
+        descriptor("p")
+    }
+    fn decide<'a>(&'a self, _: &'a DecisionRequest) -> BoxFuture<'a, DecisionOutcome> {
+        let sleep = self.sleep;
+        Box::pin(async move {
+            std::thread::sleep(sleep);
+            choose("p", "red")
+        })
+    }
+}
+#[test]
+fn deadline_passed_while_polling_discards_chosen() {
+    let mut r = request();
+    r.policy.deadline = Instant::now() + Duration::from_millis(20);
+    let mut reg = SendRegistry::default();
+    reg.register(Box::new(BlocksPastDeadline {
+        sleep: Duration::from_millis(60),
+    }))
+    .unwrap();
+    assert_eq!(
+        block_on(reg.decide("p", &r)),
+        Ok(failure(FailureReason::TimedOut, Some("p")))
+    );
 }
