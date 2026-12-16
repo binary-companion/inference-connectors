@@ -1,0 +1,18 @@
+[package]
+name = "inference-connectors"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/binary-companion/inference-connectors"
+
+[features]
+default = []
+fake = []
+
+[dev-dependencies]
+futures = "=0.3.34"
+proptest = "=1.12.0"
+
+[[example]]
+name = "colour"
+required-features = ["fake"]
