@@ -1,52 +1,77 @@
-//! Configuration validation, plus a check that the default build carries no
-//! runtime dependencies.
-use std::process::Command;
+//! Configuration validation, plus manifest checks that the default build
+//! carries no runtime dependencies and `remote` adds only the JSON one.
+//!
+//! The manifest checks parse `Cargo.toml` directly. They deliberately do not
+//! spawn `cargo`: a nested cargo inherits the outer run's package-cache lock
+//! and, with `--offline`, fails on any dependency the outer job has not cached.
 
-fn cargo_tree(args: &[&str]) -> String {
-    let out = Command::new(env!("CARGO"))
-        .args([
-            "tree",
-            "--edges",
-            "normal",
-            "--prefix",
-            "none",
-            "--locked",
-            "--offline",
-        ])
-        .args(args)
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .output()
-        .expect("cargo tree runs");
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8(out.stdout).unwrap()
+/// Returns the `key = value` entries of one top-level manifest table, with
+/// comments and blank lines removed. Values in this manifest are single-line.
+fn table(name: &str) -> Vec<(String, String)> {
+    let manifest =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).unwrap();
+    let mut in_table = false;
+    let mut found = false;
+    let mut entries = Vec::new();
+    for raw in manifest.lines() {
+        let line = raw.trim();
+        if line.starts_with('[') {
+            in_table = line == format!("[{name}]");
+            found |= in_table;
+        } else if in_table && !line.is_empty() && !line.starts_with('#') {
+            let (key, value) = line.split_once('=').expect("key = value entry");
+            entries.push((key.trim().to_owned(), value.trim().to_owned()));
+        }
+    }
+    assert!(found, "[{name}] table missing from Cargo.toml");
+    entries
+}
+
+fn is_optional(value: &str) -> bool {
+    let compact: String = value.chars().filter(|c| !c.is_whitespace()).collect();
+    compact.starts_with('{')
+        && (compact.contains(",optional=true,")
+            || compact.contains(",optional=true}")
+            || compact.contains("{optional=true"))
 }
 
 #[test]
 fn default_dependency_tree_has_no_runtime_dependencies() {
-    let tree = cargo_tree(&[]);
-    let lines: Vec<&str> = tree.lines().filter(|l| !l.is_empty()).collect();
-    assert_eq!(lines.len(), 1, "only the crate itself:\n{tree}");
-    assert!(lines[0].starts_with("inference-connectors "));
-    // The fake feature adds nothing either.
-    assert_eq!(cargo_tree(&["--features", "fake"]).lines().count(), 1);
+    let deps = table("dependencies");
+    assert!(!deps.is_empty(), "expected the optional serde_json entry");
+    for (name, value) in &deps {
+        assert!(is_optional(value), "`{name}` must be optional: {value}");
+    }
+    // Neither default nor `fake` may switch an optional dependency on.
+    let features = table("features");
+    for feature in ["default", "fake"] {
+        let (_, value) = features
+            .iter()
+            .find(|(k, _)| k == feature)
+            .unwrap_or_else(|| panic!("feature `{feature}` missing"));
+        assert!(!value.contains("dep:"), "`{feature}` enables a dependency");
+    }
+    assert_eq!(
+        features.iter().find(|(k, _)| k == "default").unwrap().1,
+        "[]"
+    );
 }
 
 #[test]
 fn remote_feature_adds_only_the_json_dependency() {
-    let tree = cargo_tree(&["--features", "remote"]);
-    let direct: Vec<&str> = tree
-        .lines()
-        .filter(|l| l.starts_with("serde_json "))
-        .collect();
-    assert_eq!(direct.len(), 1, "{tree}");
-    let manifest =
-        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).unwrap();
-    assert!(manifest.contains("optional = true"));
-    assert!(manifest.contains(r#"remote = ["dep:serde_json"]"#));
+    let deps = table("dependencies");
+    let (_, json) = deps
+        .iter()
+        .find(|(k, _)| k == "serde_json")
+        .expect("serde_json declared");
+    assert!(is_optional(json), "serde_json must be optional: {json}");
+    assert_eq!(deps.len(), 1, "no other runtime dependency: {deps:?}");
+    let features = table("features");
+    let (_, remote) = features
+        .iter()
+        .find(|(k, _)| k == "remote")
+        .expect("remote feature");
+    assert_eq!(remote, r#"["dep:serde_json"]"#);
 }
 
 #[cfg(feature = "remote")]
