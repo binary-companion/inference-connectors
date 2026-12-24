@@ -83,3 +83,5 @@ jobs:
         run: cargo doc --locked --no-deps --all-features
       - name: Package contents and build
         run: cargo package --locked --allow-dirty
+      - name: Package contents and build (remote feature)
+        run: cargo package --locked --allow-dirty --features remote
