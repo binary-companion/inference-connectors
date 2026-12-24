@@ -10,6 +10,11 @@ description = "Portable typed decision contracts and inference provider adapters
 [features]
 default = []
 fake = []
+remote = ["dep:serde_json"]
+
+[dependencies]
+# Implementation detail of the `remote` feature only; no serde_json type appears in the public API.
+serde_json = { version = "=1.0.157", default-features = false, features = ["std"], optional = true }
 
 [dev-dependencies]
 futures = "=0.3.34"
