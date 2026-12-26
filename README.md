@@ -1,6 +1,6 @@
 # Inference Connectors
 
-Portable typed decisions, 0.1.0 source target. A source version does not establish release availability.
+Portable typed decisions, 0.2.0 source target. A source version does not establish release availability.
 
 Roadmap and issues are tracked in the [Libraries project](https://github.com/orgs/binary-companion/projects/2).
 
