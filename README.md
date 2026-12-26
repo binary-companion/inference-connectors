@@ -4,6 +4,8 @@ Portable typed decisions, 0.1.0 source target. A source version does not establi
 
 Roadmap and issues are tracked in the [Libraries project](https://github.com/orgs/binary-companion/projects/2).
 
+The library builds on Rust 1.85 or later; the tests need a newer toolchain (see `rust-toolchain.toml`).
+
 Run `cargo run --locked --features fake --example colour` for explicit host registration (`green`).
 See `examples/colour.rs`, `tests/support/mod.rs` and `tests/contract.rs` for a new decision, conformance and a suspended callback.
 
