@@ -1,6 +1,7 @@
 # Continuous integration for the single-crate library. Runs on pull requests and on every push to main.
 #   linux, macos, windows-x64  cargo test (both feature modes) and a release build on that platform.
 #   rust-lint                  rustfmt, clippy -D warnings, and docs with warnings denied.
+#   msrv                       the library (not tests or examples) checks on the `rust-version` in Cargo.toml.
 #
 # There is no compat or release job yet: the first published version is 0.1.0, and publication is a separate gate
 # (see .github#33). Required checks stay unset until these jobs exist and pass.
@@ -85,3 +86,20 @@ jobs:
         run: cargo package --locked --allow-dirty
       - name: Package contents and build (remote feature)
         run: cargo package --locked --allow-dirty --features remote
+
+  msrv:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Check the library on the declared minimum Rust version
+        run: |
+          version=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
+          test -n "$version"
+          rustup toolchain install "$version" --profile minimal
+          export RUSTUP_TOOLCHAIN="$version"
+          rustc --version
+          cargo check --locked --lib
+          cargo check --locked --lib --features remote,fake
