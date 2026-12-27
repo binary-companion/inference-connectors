@@ -175,7 +175,7 @@ new_repo() {
   for kv in user.name=t user.email=t@example.com commit.gpgsign=false tag.gpgsign=false; do
     git -C "$R" config "${kv%%=*}" "${kv#*=}"
   done
-  cp "$ROOT/scripts/release/next-version.sh" "$R/scripts/release/"
+  cp "$ROOT/scripts/release/next-version.sh" "$ROOT/scripts/release/release-tags.py" "$R/scripts/release/"
   commit base
 }
 commit() { echo "$1" >> "$R/file"; git -C "$R" add -A; git -C "$R" commit -q -m "$1"; }
@@ -294,5 +294,29 @@ check "reachable pre-release tag" 0 "version=1.0.1" 2
 # 9. A prerelease tag is not a release: it is ignored as a base and as a tag at HEAD.
 new_repo; tag 1.0.0; commit one; tag 2.0.0-alpha.1; run_step ""
 check "prerelease tag at HEAD is not a release tag" 0 "version=1.0.1" 1
+
+# The latest tag sits on a release commit, off the branch: the next version follows it, and a re-run of its source
+# commit releases nothing.
+release_commit() { # release_commit <version>: tags a stamped commit on top of HEAD and returns to main
+  git -C "$R" checkout -q --detach
+  echo "version = \"$1\"" > "$R/Cargo.toml"; git -C "$R" add -A; git -C "$R" commit -q -m "Release $1"
+  tag "$1"; git -C "$R" checkout -q main
+}
+new_repo; tag 1.0.0; commit one; release_commit 1.0.1; commit two; run_step ""
+check "latest tag on a release commit" 0 "version=1.0.2" 1
+new_repo; tag 1.0.0; commit one; release_commit 1.0.1; run_step ""
+check "HEAD already released through a release commit" 0 "version=" 0
+
+# The release is made from the release commit: tag first, then a release that requires that tag.
+"$PYTHON" - "$WORKFLOW" <<'PY'
+import sys, yaml
+steps = yaml.safe_load(open(sys.argv[1]))['jobs']['publish']['steps']
+names = [step.get('name') for step in steps]
+assert names[-2:] == ['Tag the release commit', 'Create the release'], f'publish must end by tagging, then releasing: {names}'
+tag, release = steps[-2:]
+assert tag['if'] == release['if'] == "steps.version.outputs.version != ''", 'both steps run only when there is a version'
+assert tag['run'] == 'scripts/release/tag-release-commit.sh "$VERSION" "$SHA" Cargo.toml Cargo.lock', tag['run']
+assert release['run'] == 'gh release create "$VERSION" --verify-tag --title "$VERSION" --generate-notes', release['run']
+PY
 
 echo PASS
