@@ -1,0 +1,132 @@
+# Releases the library. Every push to main that isn't docs-only publishes the next X.Y.Z tag and a GitHub
+# release (source only: no package is published). Modelled on calendar-connectors' release.yml.
+# The bump comes from the semver:* labels of the merged pull requests since the latest tag (patch by default;
+# the highest wins, so a replaced pending run cannot lose a major). Nothing is released while the repository has
+# no X.Y.Z tag, nor when the pushed commit already carries one (a re-run). The tag is the version:
+# Cargo.toml stays at 0.0.0.
+#
+# A read-only preflight (scripts/ci/classify-push.py) compares the pushed range's exact endpoint trees. A push
+# limited to ordinary Markdown documentation skips the release. Anything else (code, mixed changes, legal files,
+# workflows, build and test inputs, mode changes, symlinks, empty or unusable endpoints) releases. Both sides of
+# a rename are checked. Manual dispatches never use the preflight.
+#
+# No dependent is notified: timetug-shared pins this library by tag and moves the pin by hand.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "X.Y.Z to publish. Needed for the first release and for recovery. A version lower than the latest tag is refused; the latest tag itself recovers its missing release."
+        required: false
+        type: string
+
+# queue: max keeps up to 100 pending runs of the group (GitHub's documented limit), oldest first. With the
+# default (single) queue a newly queued push replaces the pending run, so a docs push could drop a queued
+# code release (and its semver:* labels) before it started. queue: max cannot be combined with
+# cancel-in-progress: true, so cancel-in-progress stays false. A full queue still cancels the newcomer.
+# actionlint 1.7.12 does not know the key yet: 'unexpected key "queue" for "concurrency" section'; it is
+# an upstream gap, not a repository error, and is reported rather than suppressed.
+concurrency:
+  group: release
+  cancel-in-progress: false
+  queue: max
+
+permissions: {}
+
+jobs:
+  preflight:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      classification: ${{ steps.classify.outputs.classification }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify the push
+        id: classify
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+        run: |
+          set -euo pipefail
+          classification="$(python3 scripts/ci/classify-push.py -- "$BEFORE" "$AFTER")"
+          printf 'classification=%s\n' "$classification" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: preflight
+    # Dispatches deliberately skip preflight; !cancelled() overrides the default success(). Only a
+    # successful, affirmative push classification can take the push branch. A dispatch on main is the
+    # recovery path and stays ungated.
+    if: >-
+      ${{ !cancelled() && (
+        (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+         needs.preflight.result == 'success' && needs.preflight.outputs.classification == 'not-docs-only') ||
+        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+      ) }}
+    runs-on: ubuntu-latest
+    environment: publish
+    permissions:
+      contents: write
+      pull-requests: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compute the version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          OVERRIDE: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          # The latest version is the highest strict X.Y.Z tag REACHABLE from the pushed commit, so a
+          # hand-made tag on a side branch cannot over- or under-bump this release.
+          latest="$(git tag --list '[0-9]*.[0-9]*.[0-9]*' --merged "$SHA" --sort=-v:refname | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)"
+          if [ -z "$OVERRIDE" ]; then
+            tagged="$(git tag --points-at "$SHA" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)"
+            if [ -n "$tagged" ]; then
+              echo "::notice::$SHA already carries $tagged; nothing to release."
+              echo "version=" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          # The labels of every commit since the latest tag, not only of the pushed one: a pending
+          # run that a newer push replaced must not lose its semver:major. A failed API call fails
+          # the step, so a missing label never turns into a patch release.
+          labels=""
+          if [ -z "$OVERRIDE" ] && [ -n "$latest" ]; then
+            commits="$(git rev-list "$latest..$SHA")"
+            while IFS= read -r commit; do
+              [ -n "$commit" ] || continue
+              found="$(gh api "repos/$REPO/commits/$commit/pulls" --jq '[.[].labels[].name] | join(",")' </dev/null)"
+              if [ -n "$found" ]; then labels="${labels:+$labels,}$found"; fi
+            done <<< "$commits"
+          fi
+          status=0
+          version="$(scripts/release/next-version.sh --latest "$latest" --labels "$labels" --override "$OVERRIDE")" || status=$?
+          case "$status" in
+            0) echo "version=$version" >> "$GITHUB_OUTPUT"
+               echo "Releasing $version (latest: ${latest:-none}; labels: ${labels:-none})" ;;
+            3) echo "::notice::No X.Y.Z tag exists yet; nothing is released until the first version is dispatched by hand."
+               echo "version=" >> "$GITHUB_OUTPUT" ;;
+            *) exit "$status" ;;
+          esac
+      - name: Create the tag and the release
+        if: steps.version.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          SHA: ${{ github.sha }}
+        run: gh release create "$VERSION" --target "$SHA" --title "$VERSION" --generate-notes

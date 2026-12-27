@@ -1,6 +1,6 @@
 # Inference Connectors
 
-Portable typed decisions, 0.2.0 source target. A source version does not establish release availability.
+Portable typed decisions. Versions are the release tags (GitHub source releases; nothing is published to crates.io).
 
 Roadmap and issues are tracked in the [Libraries project](https://github.com/orgs/binary-companion/projects/2).
 
@@ -22,5 +22,13 @@ An empty `supported` list is unrestricted. `Err` is request rejection; `Failed` 
 The host supplies a `remote::Transport` (one request in, status, headers and body out) and a `RemoteConfig` (endpoint and model). The crate ships no HTTP client and handles no credentials: the host transport attaches them and must not forward them to a destination it has not approved. Requests carry protocol headers only.
 
 Wire rules: exactly the caller's choice IDs are sent, never an added `unknown` or abstention choice; a reply is accepted only if its selector equals a sent ID exactly (case and whitespace variants are `InvalidOutput`); evidence travels in its own field or content block, never in the instruction text; the decision ID is not sent; one decision per request, with no retry, fallback or model substitution; confidence and probabilities are ignored. Refusals (even beside a valid-looking choice), truncation, malformed or schema-violating output are failures, and non-2xx statuses (auth, rate limit, server error) are `ProviderError`. Adapters never produce `Cancelled`, `TimedOut` or `Abstained`. The reported identity is the configured provider ID and model identifier, even when a provider resolves an alias to a version. See the `remote` module docs for the full table.
+
+## Releases
+
+Do not tag by hand. Every push to `main` that is not docs-only publishes the next `X.Y.Z` tag and GitHub release
+(`.github/workflows/release.yml`). Only `README.md` and `docs/**/*.md` count as documentation (legal and licensing
+files do not). The bump is a patch unless a pull request merged since the latest tag carries `semver:minor` or
+`semver:major`; a breaking change to the public API needs a label. `Cargo.toml` stays at `0.0.0`, so consumers pin
+by `tag` only. A manual `Release` dispatch on `main` with a `version` recovers a missing release.
 
 Licensed under [MIT](LICENSE).
