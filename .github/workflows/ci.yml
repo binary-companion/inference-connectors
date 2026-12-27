@@ -1,10 +1,10 @@
 # Continuous integration for the single-crate library. Runs on pull requests and on every push to main.
 #   linux, macos, windows-x64  cargo test (both feature modes) and a release build on that platform.
 #   rust-lint                  rustfmt, clippy -D warnings, and docs with warnings denied.
+#   release-tools              tests of the release workflow and its scripts.
 #   msrv                       the library (not tests or examples) checks on the `rust-version` in Cargo.toml.
 #
-# There is no compat or release job yet: the first published version is 0.1.0, and publication is a separate gate
-# (see .github#33). Required checks stay unset until these jobs exist and pass.
+# Releases are cut by release.yml on every push to main that is not docs-only. There is no compat job yet.
 name: CI
 
 on:
@@ -103,3 +103,20 @@ jobs:
           rustc --version
           cargo check --locked --lib
           cargo check --locked --lib --features remote,fake
+
+  release-tools:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install pinned test prerequisites
+        run: |
+          python3 -m venv build/venv
+          build/venv/bin/python -m pip install -r scripts/ci/requirements-test.txt
+      - name: Tests of the release scripts and workflow
+        run: |
+          scripts/release/tests/test-next-version.sh
+          PYTHON="$PWD/build/venv/bin/python" scripts/release/tests/test-release-version-step.sh
+          build/venv/bin/python -m unittest discover -s scripts/ci/tests -p 'test_*.py'
