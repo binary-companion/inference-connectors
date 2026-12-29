@@ -5,7 +5,7 @@ pub enum ConfigError {
     /// non-empty host or well-formed bracketed IPv6 address, an optional
     /// numeric port from 0 to 65535, no embedded credentials, and no
     /// whitespace, control characters or forbidden authority characters
-    /// (`\`, `<`, `>`, `^`, `|`).
+    /// (`%`, `\`, `<`, `>`, `^`, `|`).
     Endpoint,
     /// The model identifier is empty or contains whitespace or control characters.
     Model,
@@ -87,7 +87,9 @@ fn hostname(url: &str) -> Option<String> {
         return None;
     }
     let authority = rest.split(['/', '?', '#']).next()?;
-    if authority.contains(['@', '\\', '<', '>', '^', '|']) {
+    // Percent-encoding can hide credentials, whitespace or delimiters, and
+    // this parser does not decode host text.
+    if authority.contains(['@', '\\', '<', '>', '^', '|', '%']) {
         return None;
     }
     let (host, suffix) = if let Some(bracketed) = authority.strip_prefix('[') {
