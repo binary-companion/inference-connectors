@@ -6,10 +6,7 @@ use crate::{ChoiceId, Choices, DecisionRequest, FailureReason};
 use serde_json::{Value, json};
 
 pub(super) fn encode(model: &str, req: &DecisionRequest) -> Value {
-    let evidence: Vec<Value> = evidence_texts(req)
-        .into_iter()
-        .map(|t| json!({ "type": "input_text", "text": t }))
-        .collect();
+    let evidence = evidence_texts(req, "input_text");
     json!({
         "model": model,
         "instructions": instructions(req),
@@ -25,12 +22,6 @@ pub(super) fn encode(model: &str, req: &DecisionRequest) -> Value {
 }
 
 pub(super) fn decode(doc: &Value, allowed: &Choices) -> Result<ChoiceId, FailureReason> {
-    if !doc.is_object() {
-        return Err(FailureReason::InvalidOutput);
-    }
-    if json::present(doc, "error") {
-        return Err(FailureReason::ProviderError);
-    }
     let items: &[Value] = json::get(doc, "output")
         .and_then(Value::as_array)
         .map_or(&[], Vec::as_slice);

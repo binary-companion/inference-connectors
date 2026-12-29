@@ -29,12 +29,6 @@ pub(super) fn encode(model: &str, req: &DecisionRequest) -> Value {
 }
 
 pub(super) fn decode(doc: &Value, allowed: &Choices) -> Result<crate::ChoiceId, FailureReason> {
-    if !doc.is_object() {
-        return Err(FailureReason::InvalidOutput);
-    }
-    if json::present(doc, "error") {
-        return Err(FailureReason::ProviderError);
-    }
     let answer = json::get(doc, "answers")
         .and_then(|a| json::get(a, QUESTION))
         .ok_or(FailureReason::InvalidOutput)?;

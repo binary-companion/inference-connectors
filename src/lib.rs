@@ -5,13 +5,13 @@ mod registry;
 mod request;
 
 pub use provider::{
-    Availability, Capabilities, DecisionOutcome, DecisionProvider, ExecutionLocation, FailureReason,
-    ProviderDescriptor, ProviderIdentity,
+    Availability, Capabilities, DecisionOutcome, DecisionProvider, ExecutionLocation,
+    FailureReason, ProviderDescriptor, ProviderIdentity,
 };
 pub use registry::{DuplicateProvider, Registry, SendRegistry};
 pub use request::{
-    BoxFuture, Choice, ChoiceId, Choices, DecisionId, DecisionRequest, EvidenceItem, RequestControl,
-    RequestError, RequestPolicy,
+    BoxFuture, Choice, ChoiceId, Choices, DecisionId, DecisionRequest, EvidenceItem,
+    RequestControl, RequestError, RequestPolicy,
 };
 
 #[cfg(feature = "fake")]

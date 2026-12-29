@@ -75,6 +75,10 @@ impl Choices {
     pub fn items(&self) -> &[Choice] {
         &self.0
     }
+
+    pub(crate) fn contains_id(&self, id: &str) -> bool {
+        self.0.iter().any(|choice| choice.id.0 == id)
+    }
 }
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
