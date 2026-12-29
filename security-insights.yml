@@ -1,0 +1,60 @@
+header:
+  schema-version: 2.2.0
+  last-updated: '2026-12-29'
+  last-reviewed: '2026-12-29'
+  url: https://github.com/binary-companion/inference-connectors
+  comment: |
+    Security information for the inference-connectors repository.
+
+project:
+  name: Inference Connectors
+  homepage: https://github.com/binary-companion/inference-connectors
+  administrators:
+    - name: Scott O'Bryan
+      affiliation: Binary Companion LLC
+      email: sobryan@binarycompanion.com
+      social: https://github.com/darkarena1
+      primary: true
+  repositories:
+    - name: inference-connectors
+      url: https://github.com/binary-companion/inference-connectors
+      comment: |
+        Portable typed decisions for inference providers.
+  vulnerability-reporting:
+    reports-accepted: true
+    bug-bounty-available: false
+    policy: https://github.com/binary-companion/inference-connectors/blob/main/SECURITY.md
+    contact:
+      name: Scott O'Bryan
+      affiliation: Binary Companion LLC
+      email: sobryan@binarycompanion.com
+      primary: true
+  documentation:
+    detailed-guide: https://github.com/binary-companion/inference-connectors/blob/main/README.md
+
+repository:
+  url: https://github.com/binary-companion/inference-connectors
+  status: active
+  accepts-change-request: true
+  accepts-automated-change-request: true
+  core-team:
+    - name: Scott O'Bryan
+      affiliation: Binary Companion LLC
+      email: sobryan@binarycompanion.com
+      social: https://github.com/darkarena1
+      primary: true
+  license:
+    url: https://github.com/binary-companion/inference-connectors/blob/main/LICENSE
+    expression: MIT
+  documentation:
+    contributing-guide: https://github.com/binary-companion/inference-connectors/blob/main/CONTRIBUTING.md
+    security-policy: https://github.com/binary-companion/inference-connectors/blob/main/SECURITY.md
+  security:
+    assessments:
+      self:
+        comment: |
+          Self-assessment completed on 2026-12-29 and published at
+          https://github.com/binary-companion/inference-connectors/blob/main/docs/security-assessment.md.
+          The review found no open critical or high severity issues; residual risks and
+          mitigations are recorded in docs/threat-model.md. The next review is due by
+          2026-12-29 or after a significant architecture or release-process change.
