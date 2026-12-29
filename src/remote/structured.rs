@@ -3,9 +3,18 @@ use super::{json, select};
 use crate::{ChoiceId, Choices, DecisionRequest, FailureReason};
 use serde_json::Value;
 
-/// Reads a structured-output text payload: an object holding exactly the
-/// `choice` selector and nothing else.
-pub(super) fn selector(text: &str, allowed: &Choices) -> Result<ChoiceId, FailureReason> {
+/// Read a single text block whose JSON contains exactly the choice selector.
+pub(super) fn selector(
+    block: &Value,
+    expected_type: &str,
+    allowed: &Choices,
+) -> Result<ChoiceId, FailureReason> {
+    if json::get(block, "type").and_then(Value::as_str) != Some(expected_type) {
+        return Err(FailureReason::InvalidOutput);
+    }
+    let text = json::get(block, "text")
+        .and_then(Value::as_str)
+        .ok_or(FailureReason::InvalidOutput)?;
     let doc = json::parse(text.as_bytes()).ok_or(FailureReason::InvalidOutput)?;
     match doc.as_object() {
         Some(o) if o.len() == 1 => select(o.get("choice"), allowed),
