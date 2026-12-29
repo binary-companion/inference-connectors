@@ -1,5 +1,7 @@
 # Inference Connectors
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/binary-companion/inference-connectors/badge)](https://scorecard.dev/viewer/?uri=github.com/binary-companion/inference-connectors)
+
 Portable typed decisions. Versions are the release tags (GitHub source releases; nothing is published to crates.io).
 
 Roadmap and issues are tracked in the [Libraries project](https://github.com/orgs/binary-companion/projects/2).
