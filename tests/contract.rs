@@ -1,6 +1,9 @@
 use inference_connectors::*;
 mod support;
 use support::*;
+
+verdict_tests!(answer);
+
 #[test]
 fn versioned() {
     for bad in [

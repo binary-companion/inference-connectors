@@ -1,6 +1,4 @@
-use super::answer;
 use inference_connectors::*;
-use proptest::prelude::*;
 use std::{
     sync::Arc,
     time::{Duration, Instant},
@@ -68,8 +66,7 @@ pub(super) fn failure(reason: FailureReason, id: Option<&str>) -> DecisionOutcom
     }
 }
 
-#[test]
-fn verdict_matrix() {
+pub(super) fn verdict_matrix(answer: fn(&DecisionRequest, DecisionOutcome) -> DecisionOutcome) {
     use FailureReason::*;
     let mut r = request();
     let invalid = failure(InvalidOutput, Some("p"));
@@ -107,26 +104,40 @@ fn verdict_matrix() {
     assert_eq!(answer(&r, abstain.clone()), abstain);
 }
 
-proptest! {
-    #[test]
-    fn verdict_membership(
-        ids in prop::collection::btree_set("[a-zA-Z0-9_.-]{1,16}", 2..20),
-        raw in any::<String>(),
-        member in any::<bool>(),
-    ) {
-        let mut r = request();
-        r.choices = Choices::new(
-            ids.iter()
-                .map(|s| Choice { id: ChoiceId(s.clone()), description: s.clone() })
-                .collect(),
-        )
-        .unwrap();
-        let s = if member { ids.first().unwrap().clone() } else { raw };
-        let expected = if ids.contains(&s) {
-            choose("p", &s)
-        } else {
-            failure(FailureReason::InvalidOutput, Some("p"))
-        };
-        prop_assert_eq!(answer(&r, choose("p", &s)), expected);
-    }
+/// Exercise a provider through the caller's registry dispatch function.
+macro_rules! verdict_tests {
+    ($answer:expr) => {
+        #[test]
+        fn verdict_matrix() {
+            $crate::support::verdict_matrix($answer);
+        }
+
+        use proptest::prelude::*;
+        proptest! {
+            #[test]
+            fn verdict_membership(
+                ids in prop::collection::btree_set("[a-zA-Z0-9_.-]{1,16}", 2..20),
+                raw in any::<String>(),
+                member in any::<bool>(),
+            ) {
+                use $crate::support::{choose, failure, request};
+                use inference_connectors::{Choice, ChoiceId, Choices, FailureReason};
+                let mut r = request();
+                r.choices = Choices::new(
+                    ids.iter()
+                        .map(|s| Choice { id: ChoiceId(s.clone()), description: s.clone() })
+                        .collect(),
+                )
+                .unwrap();
+                let s = if member { ids.first().unwrap().clone() } else { raw };
+                let expected = if ids.contains(&s) {
+                    choose("p", &s)
+                } else {
+                    failure(FailureReason::InvalidOutput, Some("p"))
+                };
+                prop_assert_eq!($answer(&r, choose("p", &s)), expected);
+            }
+        }
+    };
 }
+pub(crate) use verdict_tests;
