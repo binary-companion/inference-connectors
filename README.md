@@ -8,6 +8,7 @@ The library builds on Rust 1.85 or later; the tests need a newer toolchain (see 
 
 Run `cargo run --locked --features fake --example colour` for explicit host registration (`green`).
 See `examples/colour.rs`, `tests/support/mod.rs` and `tests/contract.rs` for a new decision, conformance and a suspended callback.
+Run `cargo test --locked --features remote --test remote` for all adapters. Append `jev::`, `openai::` or `anthropic::` to select one.
 
 Use `Registry::decide`, not raw provider output. Select exactly one registered ID; there is no routing or fallback.
 Use a nonempty name ending in `.v` and positive decimal version digits. Supply at least two unique case-sensitive

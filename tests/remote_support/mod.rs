@@ -222,7 +222,7 @@ pub fn answer<P: Proto>(r: &DecisionRequest, out: DecisionOutcome) -> DecisionOu
 struct Verbatim(DecisionOutcome);
 impl DecisionProvider for Verbatim {
     fn descriptor(&self) -> ProviderDescriptor {
-        adapter::<Jev>(Recording::new(Mode::Pending)).descriptor()
+        crate::support::descriptor("p")
     }
     fn decide<'a>(&'a self, _: &'a DecisionRequest) -> BoxFuture<'a, DecisionOutcome> {
         Box::pin(std::future::ready(self.0.clone()))
@@ -476,7 +476,7 @@ impl Proto for Anthropic {
 
 // -------------------------------------------------------------- suite
 
-/// Generic per-adapter tests. Each test crate instantiates them with `suite!`.
+/// Generic per-adapter tests. Each protocol instantiates these in its own module.
 pub mod suite {
     use super::*;
     use crate::support::{identity, options, request};
@@ -948,29 +948,4 @@ pub mod suite {
             ExecutionLocation::OnDevice => panic!("remote adapters are remote"),
         }
     }
-}
-
-/// Instantiates the generic suite for one protocol inside a test crate.
-macro_rules! suite {
-    ($p:ty: $($name:ident),* $(,)?) => {
-        $(
-            #[test]
-            fn $name() {
-                remote_support::suite::$name::<$p>();
-            }
-        )*
-    };
-}
-macro_rules! full_suite {
-    ($p:ty) => {
-        suite!($p: valid_choice, unicode_and_long_descriptions, out_of_set_choice,
-            case_and_whitespace_variants, adapter_alone_rejects_near_misses, missing_and_wrong_type_selector, truncated_body,
-            refusal, http_and_transport_failures, timeout_and_cancellation, malformed_json,
-            unexpected_extra_fields, version_versus_alias, evidence_isolated_and_no_credentials,
-            exact_wire_choice_set, caller_supplied_unsure, single_attempt_and_no_fallback,
-            registry_checks_are_not_bypassed);
-        fn answer(r: &DecisionRequest, out: DecisionOutcome) -> DecisionOutcome {
-            remote_support::answer::<$p>(r, out)
-        }
-    };
 }
