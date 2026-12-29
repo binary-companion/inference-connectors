@@ -9,10 +9,7 @@ use serde_json::{Value, json};
 pub(super) const VERSION: &str = "2023-06-01";
 
 pub(super) fn encode(model: &str, req: &DecisionRequest) -> Value {
-    let evidence: Vec<Value> = evidence_texts(req)
-        .into_iter()
-        .map(|t| json!({ "type": "text", "text": t }))
-        .collect();
+    let evidence = evidence_texts(req, "text");
     let longest_id = req.choices.items().iter().map(|c| c.id.0.len()).max();
     json!({
         "model": model,
@@ -25,12 +22,7 @@ pub(super) fn encode(model: &str, req: &DecisionRequest) -> Value {
 }
 
 pub(super) fn decode(doc: &Value, allowed: &Choices) -> Result<ChoiceId, FailureReason> {
-    if !doc.is_object() {
-        return Err(FailureReason::InvalidOutput);
-    }
-    if json::get(doc, "type").and_then(Value::as_str) == Some("error")
-        || json::present(doc, "error")
-    {
+    if json::get(doc, "type").and_then(Value::as_str) == Some("error") {
         return Err(FailureReason::ProviderError);
     }
     // A refusal stop wins over any content, including a valid-looking choice.

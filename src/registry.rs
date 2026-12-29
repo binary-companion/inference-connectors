@@ -1,6 +1,6 @@
 use crate::{
-    Availability, DecisionOutcome, DecisionProvider, DecisionRequest, FailureReason, ProviderIdentity,
-    RequestError,
+    Availability, DecisionOutcome, DecisionProvider, DecisionRequest, FailureReason,
+    ProviderIdentity, RequestError,
 };
 use std::time::Instant;
 
@@ -126,7 +126,7 @@ impl<P: DecisionProvider + ?Sized> Registry<P> {
 fn checked(r: &DecisionRequest, id: ProviderIdentity, out: DecisionOutcome) -> DecisionOutcome {
     match &out {
         DecisionOutcome::Chosen { choice, provider }
-            if *provider == id && r.choices.items().iter().any(|c| c.id == *choice) =>
+            if *provider == id && r.choices.contains_id(&choice.0) =>
         {
             out
         }

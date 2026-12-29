@@ -157,6 +157,12 @@ impl RemoteProvider {
             return Err(FailureReason::ProviderError);
         }
         let doc = json::parse(&resp.body).ok_or(FailureReason::InvalidOutput)?;
+        if !doc.is_object() {
+            return Err(FailureReason::InvalidOutput);
+        }
+        if json::present(&doc, "error") {
+            return Err(FailureReason::ProviderError);
+        }
         match protocol {
             Protocol::Jev => jev::decode(&doc, allowed),
             Protocol::OpenAi => openai::decode(&doc, allowed),
@@ -179,15 +185,12 @@ impl DecisionProvider for RemoteProvider {
     }
 
     fn decide<'a>(&'a self, req: &'a DecisionRequest) -> BoxFuture<'a, DecisionOutcome> {
-        // Everything the future needs is copied out here, so it holds no
-        // borrow of `req` across the suspension point.
         let provider = self.identity();
-        let protocol = self.protocol;
-        let allowed = req.choices.clone();
+        let allowed = &req.choices;
         let wire = self.encode(req);
         Box::pin(async move {
             let result = match self.transport.send(wire).await {
-                Ok(resp) => Self::decode(protocol, &resp, &allowed),
+                Ok(resp) => Self::decode(self.protocol, &resp, allowed),
                 Err(TransportError::Unavailable) => Err(FailureReason::Unavailable),
                 Err(TransportError::Failed) => Err(FailureReason::ProviderError),
             };
@@ -205,9 +208,7 @@ impl DecisionProvider for RemoteProvider {
 /// Accepts `v` only as a JSON string exactly equal to one allowed choice ID.
 fn select(v: Option<&Value>, allowed: &Choices) -> Result<ChoiceId, FailureReason> {
     match v {
-        Some(Value::String(s)) if allowed.items().iter().any(|c| c.id.0 == *s) => {
-            Ok(ChoiceId(s.clone()))
-        }
+        Some(Value::String(s)) if allowed.contains_id(s) => Ok(ChoiceId(s.clone())),
         _ => Err(FailureReason::InvalidOutput),
     }
 }

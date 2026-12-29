@@ -35,11 +35,12 @@ pub(super) fn instructions(req: &DecisionRequest) -> String {
 /// message APIs need a non-empty user turn.
 const NO_EVIDENCE: &str = "(no evidence supplied)";
 
-pub(super) fn evidence_texts(req: &DecisionRequest) -> Vec<&str> {
+pub(super) fn evidence_texts(req: &DecisionRequest, block_type: &str) -> Vec<Value> {
+    let block = |text: &str| serde_json::json!({ "type": block_type, "text": text });
     if req.evidence.is_empty() {
-        vec![NO_EVIDENCE]
+        vec![block(NO_EVIDENCE)]
     } else {
-        req.evidence.iter().map(|e| e.0.as_str()).collect()
+        req.evidence.iter().map(|item| block(&item.0)).collect()
     }
 }
 
