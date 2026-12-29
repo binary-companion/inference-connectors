@@ -74,20 +74,34 @@ impl RemoteConfig {
     }
 }
 
-/// The host name of an `https://` URL, or `None` for anything else, including
-/// URLs with userinfo, no host, or whitespace.
+/// Validate the authority before extracting the hostname for the descriptor.
+/// The transport still receives the original endpoint verbatim.
 fn hostname(url: &str) -> Option<String> {
     let rest = url.strip_prefix("https://")?;
     if !plain(url) {
         return None;
     }
     let authority = rest.split(['/', '?', '#']).next()?;
-    if authority.contains('@') {
+    if authority.contains(['@', '\\', '<', '>', '^', '|']) {
         return None;
     }
-    let host = match authority.strip_prefix('[') {
-        Some(v6) => v6.split_once(']')?.0,
-        None => authority.split(':').next()?,
+    let (host, suffix) = if let Some(bracketed) = authority.strip_prefix('[') {
+        let (address, suffix) = bracketed.split_once(']')?;
+        address.parse::<std::net::Ipv6Addr>().ok()?;
+        (address, suffix)
+    } else {
+        if authority.contains(['[', ']']) {
+            return None;
+        }
+        authority.split_at(authority.find(':').unwrap_or(authority.len()))
     };
+    if !suffix.is_empty() {
+        let port = suffix.strip_prefix(':')?;
+        // Integer parsing alone accepts a leading plus sign.
+        if !port.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        port.parse::<u16>().ok()?;
+    }
     (!host.is_empty()).then(|| host.to_ascii_lowercase())
 }
