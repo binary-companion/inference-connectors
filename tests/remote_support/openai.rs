@@ -35,6 +35,25 @@ fn validate_every_message_even_beside_a_valid_choice() {
 }
 
 #[test]
+fn empty_message_content_is_invalid() {
+    let text = json!({"type": "output_text", "text": r#"{"choice":"red"}"#});
+    let valid = json!({"type": "message", "content": [text]});
+    let empty = json!({"type": "message", "content": []});
+    assert_eq!(
+        completed(json!([empty.clone()])),
+        failed(FailureReason::InvalidOutput)
+    );
+    assert_eq!(
+        completed(json!([empty.clone(), valid.clone()])),
+        failed(FailureReason::InvalidOutput)
+    );
+    assert_eq!(
+        completed(json!([valid, empty])),
+        failed(FailureReason::InvalidOutput)
+    );
+}
+
+#[test]
 fn refusal_takes_precedence_over_malformed_siblings() {
     let output = json!([
         {"type": "message", "content": null},

@@ -58,7 +58,7 @@ pub(super) fn decode(doc: &Value, allowed: &Choices) -> Result<ChoiceId, Failure
         match type_of(item) {
             Some("reasoning") => {}
             Some("message") => match parts(item) {
-                Some([]) => {}
+                // Empty content is invalid, and only one message may carry the one part.
                 Some([part]) if output.is_none() => output = Some(part),
                 _ => return Err(FailureReason::InvalidOutput),
             },
