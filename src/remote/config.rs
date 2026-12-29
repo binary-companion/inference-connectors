@@ -1,8 +1,11 @@
 /// Why a [`RemoteConfig`] was rejected.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConfigError {
-    /// The endpoint is not an `https://` URL with a host, or it embeds
-    /// credentials (`user:password@host`) or whitespace.
+    /// The endpoint is not an `https://` URL with a valid authority: a
+    /// non-empty host or well-formed bracketed IPv6 address, an optional
+    /// numeric port from 0 to 65535, no embedded credentials, and no
+    /// whitespace, control characters or forbidden authority characters
+    /// (`\`, `<`, `>`, `^`, `|`).
     Endpoint,
     /// The model identifier is empty or contains whitespace or control characters.
     Model,
@@ -14,7 +17,9 @@ impl std::fmt::Display for ConfigError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Endpoint => {
-                "endpoint must be an https URL with a host and no embedded credentials"
+                "endpoint must be an https URL with a valid host or bracketed IPv6 \
+                 address, an optional port from 0 to 65535, no embedded credentials, \
+                 and no whitespace, control characters or forbidden authority characters"
             }
             Self::Model => "model identifier must be non-empty without whitespace",
             Self::ProviderId => "provider ID must be non-empty without whitespace",
