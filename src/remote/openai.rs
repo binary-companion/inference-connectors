@@ -76,7 +76,12 @@ pub(super) fn decode(doc: &Value, allowed: &Choices) -> Result<ChoiceId, Failure
         match type_of(item).as_deref() {
             Some("reasoning") => {}
             Some("message") => {
-                for part in parts(item) {
+                // Missing, null, non-array and empty content all arrive empty.
+                let content = parts(item);
+                if content.is_empty() {
+                    return Err(FailureReason::InvalidOutput);
+                }
+                for part in content {
                     match (type_of(&part).as_deref(), json::get(&part, "text")) {
                         (Some("output_text"), Some(Value::String(t))) => texts.push(t.clone()),
                         _ => return Err(FailureReason::InvalidOutput),
