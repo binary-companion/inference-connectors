@@ -1,5 +1,6 @@
 //! Dispatch synthetic replies through a real adapter and registry.
 mod fixtures;
+mod openai;
 mod recording;
 pub mod suite;
 

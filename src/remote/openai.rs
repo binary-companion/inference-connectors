@@ -23,8 +23,8 @@ pub(super) fn encode(model: &str, req: &DecisionRequest) -> Value {
 
 pub(super) fn decode(doc: &Value, allowed: &Choices) -> Result<ChoiceId, FailureReason> {
     let items: &[Value] = json::array(doc, "output").unwrap_or(&[]);
-    fn parts(item: &Value) -> &[Value] {
-        json::array(item, "content").unwrap_or(&[])
+    fn parts(item: &Value) -> Option<&[Value]> {
+        json::array(item, "content")
     }
     fn type_of(v: &Value) -> Option<&str> {
         json::text(v, "type")
@@ -33,7 +33,8 @@ pub(super) fn decode(doc: &Value, allowed: &Choices) -> Result<ChoiceId, Failure
     // A refusal wins over everything else, including a valid-looking choice.
     let refused = items.iter().any(|item| {
         type_of(item) == Some("refusal")
-            || parts(item).iter().any(|p| type_of(p) == Some("refusal"))
+            || parts(item)
+                .is_some_and(|content| content.iter().any(|p| type_of(p) == Some("refusal")))
     });
     if refused {
         return Err(FailureReason::Refused);
@@ -57,8 +58,8 @@ pub(super) fn decode(doc: &Value, allowed: &Choices) -> Result<ChoiceId, Failure
         match type_of(item) {
             Some("reasoning") => {}
             Some("message") => match parts(item) {
-                [] => {}
-                [part] if output.is_none() => output = Some(part),
+                Some([]) => {}
+                Some([part]) if output.is_none() => output = Some(part),
                 _ => return Err(FailureReason::InvalidOutput),
             },
             _ => return Err(FailureReason::InvalidOutput),
