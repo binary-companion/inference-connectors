@@ -2,8 +2,9 @@
 # release (source only: no package is published). Modelled on calendar-connectors' release.yml.
 # The bump comes from the semver:* labels of the merged pull requests since the latest tag (patch by default;
 # the highest wins, so a replaced pending run cannot lose a major). Nothing is released while the repository has
-# no X.Y.Z tag, nor when the pushed commit already carries one (a re-run). The tag is the version:
-# Cargo.toml stays at 0.0.0.
+# no X.Y.Z tag, nor when the pushed commit already carries one (a re-run). The tag goes on a
+# release commit that stamps the version into Cargo.toml and Cargo.lock (scripts/release/tag-release-commit.sh);
+# main keeps 0.0.0.
 #
 # A read-only preflight (scripts/ci/classify-push.py) compares the pushed range's exact endpoint trees. A push
 # limited to ordinary Markdown documentation skips the release. Anything else (code, mixed changes, legal files,
@@ -91,11 +92,13 @@ jobs:
           OVERRIDE: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          # The latest version is the highest strict X.Y.Z tag REACHABLE from the pushed commit, so a
-          # hand-made tag on a side branch cannot over- or under-bump this release.
-          latest="$(git tag --list '[0-9]*.[0-9]*.[0-9]*' --merged "$SHA" --sort=-v:refname | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)"
+          # The latest version is the highest strict X.Y.Z tag that BELONGS to the pushed commit
+          # (scripts/release/release-tags.py: a tag on a commit reachable from it, or on a release commit made from such
+          # a commit), so a hand-made tag on a side branch cannot over- or under-bump this release. Never
+          # `git tag --merged`: it cannot see release commits.
+          latest="$(scripts/release/release-tags.py latest --ref "$SHA")"
           if [ -z "$OVERRIDE" ]; then
-            tagged="$(git tag --points-at "$SHA" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)"
+            tagged="$(scripts/release/release-tags.py at --sha "$SHA")"
             if [ -n "$tagged" ]; then
               echo "::notice::$SHA already carries $tagged; nothing to release."
               echo "version=" >> "$GITHUB_OUTPUT"
@@ -107,7 +110,8 @@ jobs:
           # the step, so a missing label never turns into a patch release.
           labels=""
           if [ -z "$OVERRIDE" ] && [ -n "$latest" ]; then
-            commits="$(git rev-list "$latest..$SHA")"
+            since="$(scripts/release/release-tags.py list --ref "$SHA" | head -1 | cut -d' ' -f3)"
+            commits="$(git rev-list "$since..$SHA")"
             while IFS= read -r commit; do
               [ -n "$commit" ] || continue
               found="$(gh api "repos/$REPO/commits/$commit/pulls" --jq '[.[].labels[].name] | join(",")' </dev/null)"
@@ -123,10 +127,20 @@ jobs:
                echo "version=" >> "$GITHUB_OUTPUT" ;;
             *) exit "$status" ;;
           esac
-      - name: Create the tag and the release
+      # The tag goes on a release commit: the released commit plus Cargo.toml and Cargo.lock with the version, so the
+      # tagged source declares its own version. main keeps 0.0.0.
+      - name: Tag the release commit
+        if: steps.version.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          VERSION: ${{ steps.version.outputs.version }}
+          SHA: ${{ github.sha }}
+        run: scripts/release/tag-release-commit.sh "$VERSION" "$SHA" Cargo.toml Cargo.lock
+      # A re-run of the push run skips a tagged commit: if only this step failed, dispatch Release with the version.
+      - name: Create the release
         if: steps.version.outputs.version != ''
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
-          SHA: ${{ github.sha }}
-        run: gh release create "$VERSION" --target "$SHA" --title "$VERSION" --generate-notes
+        run: gh release create "$VERSION" --verify-tag --title "$VERSION" --generate-notes
