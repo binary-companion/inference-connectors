@@ -104,6 +104,9 @@ mod config {
             r"https://host\other/",
             "https://user%40host/",
             "https://models%2Eexample.test/",
+            "https://münchen.example/v1",
+            "https://例え.テスト/v1",
+            "https://models_api.example.test/v1",
             "https://models .example.test/",
             "https://models.example.test/\n",
             "models.example.test",
@@ -114,8 +117,17 @@ mod config {
                 "{bad:?}"
             );
         }
+        for ch in ['!', '$', '&', '\'', '(', ')', '*', '+', ',', ';', '='] {
+            let url = format!("https://models{ch}example.test/v1");
+            assert_eq!(
+                RemoteConfig::new(&url, "m"),
+                Err(ConfigError::Endpoint),
+                "{url:?}"
+            );
+        }
         for (url, host) in [
             ("https://Models.Example.test/v1/x", "models.example.test"),
+            ("https://xn--bcher-kva.example/v1", "xn--bcher-kva.example"),
             ("https://models.example.test:8443/v1", "models.example.test"),
             ("https://models.example.test", "models.example.test"),
             (

@@ -65,9 +65,10 @@ use std::sync::Arc;
 /// Why a [`RemoteConfig`] was rejected.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConfigError {
-    /// The endpoint is not an `https://` URL with a valid authority: a
-    /// non-empty host or well-formed bracketed IPv6 address, an optional
-    /// numeric port from 0 to 65535, no embedded credentials, and no
+    /// The endpoint is not an `https://` URL with a valid authority: an
+    /// ASCII host using only letters, digits, hyphens and dots (use punycode
+    /// for international names) or a well-formed bracketed IPv6 address, an
+    /// optional numeric port from 0 to 65535, no embedded credentials, and no
     /// whitespace, control characters or forbidden authority characters
     /// (`%`, `\`, `<`, `>`, `^`, `|`).
     Endpoint,
@@ -81,9 +82,10 @@ impl std::fmt::Display for ConfigError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Endpoint => {
-                "endpoint must be an https URL with a valid host or bracketed IPv6 \
-                 address, an optional port from 0 to 65535, no embedded credentials, \
-                 and no whitespace, control characters or forbidden authority characters"
+                "endpoint must be an https URL with a valid ASCII host or bracketed \
+                 IPv6 address, an optional port from 0 to 65535, no embedded \
+                 credentials, and no whitespace, control characters or forbidden \
+                 authority characters"
             }
             Self::Model => "model identifier must be non-empty without whitespace",
             Self::ProviderId => "provider ID must be non-empty without whitespace",
@@ -143,6 +145,15 @@ impl RemoteConfig {
     }
 }
 
+/// Host text must be ASCII: letters, digits, hyphens and dots only.
+/// International names must use their punycode form.
+fn ascii_host(host: &str) -> bool {
+    !host.is_empty()
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
+}
+
 /// Validate the authority before extracting the hostname for the descriptor.
 /// The transport still receives the original endpoint verbatim.
 fn hostname(url: &str) -> Option<String> {
@@ -164,7 +175,11 @@ fn hostname(url: &str) -> Option<String> {
         if authority.contains(['[', ']']) {
             return None;
         }
-        authority.split_at(authority.find(':').unwrap_or(authority.len()))
+        let (host, suffix) = authority.split_at(authority.find(':').unwrap_or(authority.len()));
+        if !ascii_host(host) {
+            return None;
+        }
+        (host, suffix)
     };
     if !suffix.is_empty() {
         let port = suffix.strip_prefix(':')?;
@@ -174,7 +189,7 @@ fn hostname(url: &str) -> Option<String> {
         }
         port.parse::<u16>().ok()?;
     }
-    (!host.is_empty()).then(|| host.to_ascii_lowercase())
+    Some(host.to_ascii_lowercase())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
