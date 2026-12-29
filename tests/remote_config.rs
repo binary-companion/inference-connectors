@@ -89,6 +89,21 @@ mod config {
             "https:///v1",
             "https://user:secret@models.example.test/v1",
             "https://token@models.example.test/",
+            "https://models.example.test:bad/v1",
+            "https://models.example.test:/v1",
+            "https://models.example.test:+443/",
+            "https://models.example.test:65536/",
+            "https://models.example.test:443:443/",
+            "https://:443/",
+            "https://[::1]extra/v1",
+            "https://[::1]:65536/",
+            "https://[not-ipv6]/",
+            "https://[::1/",
+            "https://::1/",
+            "https://host]/",
+            r"https://host\other/",
+            "https://user%40host/",
+            "https://models%2Eexample.test/",
             "https://models .example.test/",
             "https://models.example.test/\n",
             "models.example.test",
@@ -108,6 +123,11 @@ mod config {
                 "models.example.test",
             ),
             ("https://[::1]:8443/v1", "::1"),
+            ("https://[2001:DB8::1]?a=b", "2001:db8::1"),
+            (
+                "https://Models.Example.test:65535/v1?q=x:y",
+                "models.example.test",
+            ),
         ] {
             let c = RemoteConfig::new(url, "m").unwrap();
             assert_eq!(c.endpoint(), url);

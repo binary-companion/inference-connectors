@@ -65,8 +65,11 @@ use std::sync::Arc;
 /// Why a [`RemoteConfig`] was rejected.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConfigError {
-    /// The endpoint is not an `https://` URL with a host, or it embeds
-    /// credentials (`user:password@host`) or whitespace.
+    /// The endpoint is not an `https://` URL with a valid authority: a
+    /// non-empty host or well-formed bracketed IPv6 address, an optional
+    /// numeric port from 0 to 65535, no embedded credentials, and no
+    /// whitespace, control characters or forbidden authority characters
+    /// (`%`, `\`, `<`, `>`, `^`, `|`).
     Endpoint,
     /// The model identifier is empty or contains whitespace or control characters.
     Model,
@@ -78,7 +81,9 @@ impl std::fmt::Display for ConfigError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Endpoint => {
-                "endpoint must be an https URL with a host and no embedded credentials"
+                "endpoint must be an https URL with a valid host or bracketed IPv6 \
+                 address, an optional port from 0 to 65535, no embedded credentials, \
+                 and no whitespace, control characters or forbidden authority characters"
             }
             Self::Model => "model identifier must be non-empty without whitespace",
             Self::ProviderId => "provider ID must be non-empty without whitespace",
@@ -138,21 +143,37 @@ impl RemoteConfig {
     }
 }
 
-/// The host name of an `https://` URL, or `None` for anything else, including
-/// URLs with userinfo, no host, or whitespace.
+/// Validate the authority before extracting the hostname for the descriptor.
+/// The transport still receives the original endpoint verbatim.
 fn hostname(url: &str) -> Option<String> {
     let rest = url.strip_prefix("https://")?;
     if !plain(url) {
         return None;
     }
     let authority = rest.split(['/', '?', '#']).next()?;
-    if authority.contains('@') {
+    // Percent-encoding can hide credentials, whitespace or delimiters, and
+    // this parser does not decode host text.
+    if authority.contains(['@', '\\', '<', '>', '^', '|', '%']) {
         return None;
     }
-    let host = match authority.strip_prefix('[') {
-        Some(v6) => v6.split_once(']')?.0,
-        None => authority.split(':').next()?,
+    let (host, suffix) = if let Some(bracketed) = authority.strip_prefix('[') {
+        let (address, suffix) = bracketed.split_once(']')?;
+        address.parse::<std::net::Ipv6Addr>().ok()?;
+        (address, suffix)
+    } else {
+        if authority.contains(['[', ']']) {
+            return None;
+        }
+        authority.split_at(authority.find(':').unwrap_or(authority.len()))
     };
+    if !suffix.is_empty() {
+        let port = suffix.strip_prefix(':')?;
+        // Integer parsing alone accepts a leading plus sign.
+        if !port.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        port.parse::<u16>().ok()?;
+    }
     (!host.is_empty()).then(|| host.to_ascii_lowercase())
 }
 
