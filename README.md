@@ -4,6 +4,15 @@ Portable typed decisions. Versions are the release tags (GitHub source releases;
 
 Roadmap and issues are tracked in the [Libraries project](https://github.com/orgs/binary-companion/projects/2).
 
+## Documentation
+
+- [User guide](docs/user-guide.md) — install, configuration, basic use and warnings
+- [Architecture](docs/architecture.md) and [threat model](docs/threat-model.md)
+- [Security policy](SECURITY.md), [security assessment](docs/security-assessment.md) and [public advisories](docs/security-advisories.md)
+- [Contributing](CONTRIBUTING.md), [governance](GOVERNANCE.md) and [support](SUPPORT.md)
+- [Dependency management](docs/dependency-management.md), [vulnerability management](docs/vulnerability-management.md) and [VEX](docs/vex.md)
+- [Release verification](docs/release-verification.md) and [changelog](CHANGELOG.md)
+
 The library builds on Rust 1.85 or later; the tests need a newer toolchain (see `rust-toolchain.toml`).
 
 Run `cargo run --locked --features fake --example colour` for explicit host registration (`green`).
@@ -34,5 +43,8 @@ The tag goes on a release commit (subject `Release X.Y.Z`) that writes the versi
 so tagged source declares its own version from the first release after `0.2.1`; `main` keeps `0.0.0`. That commit is on
 no branch: find the latest release with `scripts/release/release-tags.py`, not `git tag --merged`. A manual `Release`
 dispatch on `main` with a `version` recovers a missing release (re-running the push run skips a tagged commit).
+Each release publishes a source archive, a `SHA256SUMS` manifest and a GitHub build-provenance
+attestation for both; see [docs/release-verification.md](docs/release-verification.md) for
+verification commands and the expected signer identity.
 
 Licensed under [MIT](LICENSE).

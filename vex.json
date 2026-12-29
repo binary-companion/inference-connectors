@@ -1,0 +1,9 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://github.com/binary-companion/inference-connectors/blob/main/vex.json",
+  "author": "Binary Companion LLC",
+  "timestamp": "2026-12-29T00:00:00Z",
+  "version": 1,
+  "tooling": "manual review",
+  "statements": []
+}
