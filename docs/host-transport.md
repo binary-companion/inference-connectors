@@ -56,10 +56,8 @@ If the destination is not approved, do not send the request. Return
 
 ## Attach credentials only for the approved destination
 
-`RemoteConfig` holds the endpoint and model only. `TransportRequest` holds
-protocol headers only. The adapter never sees, stores or sends a credential.
-
-The host transport attaches the credential that the approved provider needs.
+The adapter never sees, stores or sends a credential. The host transport
+attaches the credential that the approved provider needs.
 Keep secrets in the host's secret store or runtime configuration. Do not put
 them in `RemoteConfig`, a source file, the endpoint path or a query string.
 
@@ -125,8 +123,6 @@ Map transport failures as follows:
 - The exchange failed after connection or part-way through: for example a
   timeout, reset connection or truncated body: `TransportError::Failed`.
   This becomes `Failed(ProviderError)`.
-- Do not return a transport timeout as a `TimedOut` outcome. Only the registry
-  can produce that outcome.
 - Do not retry, change endpoint or change model inside `send`. The library
   makes one decision attempt per call, with no retry or fallback.
 
@@ -170,14 +166,3 @@ of logs, traces and metrics.
   snippets. Log a fixed category such as `unavailable`, `timeout`,
   `status` or `too_large`.
 - Keep credentials and evidence out of error messages and metrics labels.
-
-## Quick checklist
-
-1. Receive `TransportRequest`.
-2. Approve scheme, host and port, including the resolved address if relevant.
-3. Attach the provider credential for that approved destination.
-4. Send one `POST`, with no unapproved redirects.
-5. Enforce header, body and decompression limits.
-6. Return `TransportResponse` unchanged, or the correct `TransportError`.
-7. On drop, cancel the exchange and stop background work.
-8. Log only safe fields, never bodies or header values.

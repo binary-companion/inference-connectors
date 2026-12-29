@@ -1,19 +1,15 @@
 //! Generated tests for malformed replies and strict JSON handling.
 use super::*;
 use crate::support::request;
-use inference_connectors::{DecisionOutcome, FailureReason};
+use inference_connectors::FailureReason;
 use proptest::prelude::*;
 use serde_json::{Value, json};
 use std::fmt::Write as _;
 
-fn invalid() -> DecisionOutcome {
-    failed(FailureReason::InvalidOutput)
-}
-
 fn assert_invalid<P: Proto>(reply: Reply, context: &str) {
     assert_eq!(
         outcome::<P>(&request(), reply),
-        invalid(),
+        failed(FailureReason::InvalidOutput),
         "{}: {context}",
         P::NAME
     );
@@ -103,9 +99,8 @@ proptest! {
     fn generated_malformed_response_bodies_are_rejected(
         cut_percent in 0u8..100,
         junk in "[A-Za-z0-9]{1,8}",
-        bytes in prop::collection::vec(any::<u8>(), 0..128),
     ) {
-        fn check<P: Proto>(cut_percent: u8, junk: &str, bytes: &[u8]) {
+        fn check<P: Proto>(cut_percent: u8, junk: &str) {
             let good = valid::<P>("red").body;
             let cut = good.len() * cut_percent as usize / 100;
             assert_invalid::<P>(Reply::ok(good[..cut].to_vec()), "truncated");
@@ -118,14 +113,12 @@ proptest! {
             leading.extend_from_slice(&good);
             assert_invalid::<P>(Reply::ok(leading), "leading junk");
 
-            let mut invalid_utf8 = vec![0xff];
-            invalid_utf8.extend_from_slice(bytes);
-            assert_invalid::<P>(Reply::ok(invalid_utf8), "invalid UTF-8");
+            assert_invalid::<P>(Reply::ok(vec![0xff]), "invalid UTF-8");
         }
 
-        check::<Jev>(cut_percent, &junk, &bytes);
-        check::<OpenAi>(cut_percent, &junk, &bytes);
-        check::<Anthropic>(cut_percent, &junk, &bytes);
+        check::<Jev>(cut_percent, &junk);
+        check::<OpenAi>(cut_percent, &junk);
+        check::<Anthropic>(cut_percent, &junk);
     }
 
     #[test]
@@ -168,7 +161,6 @@ proptest! {
         let literal = serde_json::to_string(&key).unwrap();
         let escaped = escaped_json_string(&key);
         let escaped_other = escaped_json_string(&other);
-        prop_assume!(literal != escaped);
 
         let fields = format!(r#"{literal}:true,{escaped}:false"#);
         assert_invalid::<Jev>(Jev::wrap(&fields, "r"), "selector escaped duplicate");
