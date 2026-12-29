@@ -1,6 +1,8 @@
 //! Run one adapter with e.g. `cargo test --features remote --test remote openai::`.
 #![cfg(feature = "remote")]
 
+#[path = "support/controls.rs"]
+mod controls;
 mod remote_support;
 mod support;
 

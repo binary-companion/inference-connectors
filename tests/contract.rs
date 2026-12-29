@@ -1,4 +1,7 @@
 use inference_connectors::*;
+#[path = "support/controls.rs"]
+mod controls;
+use controls::{Drifting, controlled};
 mod support;
 use support::*;
 
@@ -167,23 +170,6 @@ fn selection() {
     }
 }
 
-/// Reports a different provider ID once the shared flag is set, which can
-/// happen after registration for a provider with dynamic metadata.
-struct Drifting(Probe, Arc<std::sync::atomic::AtomicBool>);
-
-impl DecisionProvider for Drifting {
-    fn descriptor(&self) -> ProviderDescriptor {
-        let mut d = self.0.descriptor();
-        if self.1.load(SeqCst) {
-            d.identity.provider_id = "impostor".into();
-        }
-        d
-    }
-    fn decide<'a>(&'a self, r: &'a DecisionRequest) -> BoxFuture<'a, DecisionOutcome> {
-        self.0.decide(r)
-    }
-}
-
 #[test]
 fn identity_mismatch_is_invalid_output_without_dispatch() {
     let inner = probe("p", choose("p", "red"));
@@ -209,35 +195,8 @@ fn answer(r: &DecisionRequest, out: DecisionOutcome) -> DecisionOutcome {
     block_on(reg.decide("p", r)).unwrap()
 }
 
-use futures::{FutureExt, channel::oneshot, future::Shared};
-type Signal = Shared<oneshot::Receiver<()>>;
-struct Signals {
-    cancel: Signal,
-    timer: Signal,
-    expected: Instant,
-}
-impl RequestControl for Signals {
-    fn cancelled(&self) -> BoxFuture<'_, ()> {
-        let rx = self.cancel.clone();
-        Box::pin(async move { rx.await.unwrap() })
-    }
-    fn sleep_until(&self, d: Instant) -> BoxFuture<'_, ()> {
-        assert_eq!(d, self.expected);
-        let rx = self.timer.clone();
-        Box::pin(async move { rx.await.unwrap() })
-    }
-}
-fn controlled() -> (DecisionRequest, oneshot::Sender<()>, oneshot::Sender<()>) {
-    let mut r = request();
-    let (cancel, c) = oneshot::channel();
-    let (timer, t) = oneshot::channel();
-    r.policy.control = Arc::new(Signals {
-        cancel: c.shared(),
-        timer: t.shared(),
-        expected: r.policy.deadline,
-    });
-    (r, cancel, timer)
-}
+use futures::channel::oneshot;
+
 #[test]
 fn stopped_before_start() {
     let p = probe("p", choose("p", "red"));
