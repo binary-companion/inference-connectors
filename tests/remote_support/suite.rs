@@ -1,6 +1,6 @@
 //! Shared adapter conformance cases.
 use super::*;
-use crate::controls::{Drifting, controlled};
+use crate::support::controls::{Drifting, controlled};
 use crate::support::{identity, options, request};
 use std::sync::atomic::Ordering::SeqCst;
 use std::task::{Context, Poll};
