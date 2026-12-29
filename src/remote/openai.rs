@@ -25,24 +25,19 @@ pub(super) fn decode(doc: &Value, allowed: &Choices) -> Result<ChoiceId, Failure
     let items: &[Value] = json::get(doc, "output")
         .and_then(Value::as_array)
         .map_or(&[], Vec::as_slice);
-    let parts = |item: &Value| -> Vec<Value> {
+    fn parts(item: &Value) -> &[Value] {
         json::get(item, "content")
             .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default()
-    };
-    let type_of = |v: &Value| {
-        json::get(v, "type")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-    };
+            .map_or(&[], Vec::as_slice)
+    }
+    fn type_of(v: &Value) -> Option<&str> {
+        json::get(v, "type").and_then(Value::as_str)
+    }
 
     // A refusal wins over everything else, including a valid-looking choice.
     let refused = items.iter().any(|item| {
-        type_of(item).as_deref() == Some("refusal")
-            || parts(item)
-                .iter()
-                .any(|p| type_of(p).as_deref() == Some("refusal"))
+        type_of(item) == Some("refusal")
+            || parts(item).iter().any(|p| type_of(p) == Some("refusal"))
     });
     if refused {
         return Err(FailureReason::Refused);
@@ -63,23 +58,18 @@ pub(super) fn decode(doc: &Value, allowed: &Choices) -> Result<ChoiceId, Failure
         _ => return Err(FailureReason::InvalidOutput),
     }
 
-    let mut texts = Vec::new();
+    let mut output = None;
     for item in items {
-        match type_of(item).as_deref() {
+        match type_of(item) {
             Some("reasoning") => {}
-            Some("message") => {
-                for part in parts(item) {
-                    match (type_of(&part).as_deref(), json::get(&part, "text")) {
-                        (Some("output_text"), Some(Value::String(t))) => texts.push(t.clone()),
-                        _ => return Err(FailureReason::InvalidOutput),
-                    }
-                }
-            }
+            Some("message") => match parts(item) {
+                [] => {}
+                [part] if output.is_none() => output = Some(part),
+                _ => return Err(FailureReason::InvalidOutput),
+            },
             _ => return Err(FailureReason::InvalidOutput),
         }
     }
-    match texts.as_slice() {
-        [text] => selector(text, allowed),
-        _ => Err(FailureReason::InvalidOutput),
-    }
+    let block = output.ok_or(FailureReason::InvalidOutput)?;
+    selector(block, "output_text", allowed)
 }

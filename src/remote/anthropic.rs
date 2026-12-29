@@ -35,18 +35,8 @@ pub(super) fn decode(doc: &Value, allowed: &Choices) -> Result<ChoiceId, Failure
     let blocks = json::get(doc, "content")
         .and_then(Value::as_array)
         .ok_or(FailureReason::InvalidOutput)?;
-    let mut texts = Vec::new();
-    for block in blocks {
-        match (
-            json::get(block, "type").and_then(Value::as_str),
-            json::get(block, "text"),
-        ) {
-            (Some("text"), Some(Value::String(t))) => texts.push(t.as_str()),
-            _ => return Err(FailureReason::InvalidOutput),
-        }
-    }
-    match texts.as_slice() {
-        [text] => selector(text, allowed),
+    match blocks.as_slice() {
+        [block] => selector(block, "text", allowed),
         _ => Err(FailureReason::InvalidOutput),
     }
 }
