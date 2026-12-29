@@ -1,6 +1,7 @@
 //! OpenAI Responses API with Structured Outputs (`text.format`).
 
-use super::{evidence_texts, instructions, json, schema, selector};
+use super::json;
+use super::structured::{evidence_texts, instructions, schema, selector};
 use crate::{ChoiceId, Choices, DecisionRequest, FailureReason};
 use serde_json::{Value, json};
 
