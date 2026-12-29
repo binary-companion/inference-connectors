@@ -4,6 +4,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+// Not every test target uses the shared controls.
+#[allow(dead_code)]
+pub(crate) mod controls;
+
 pub(super) fn options(ids: &[&str]) -> Result<Choices, RequestError> {
     Choices::new(
         ids.iter()

@@ -1,8 +1,6 @@
 use inference_connectors::*;
-#[path = "support/controls.rs"]
-mod controls;
-use controls::{Drifting, controlled};
 mod support;
+use support::controls::{Drifting, controlled};
 use support::*;
 
 verdict_tests!(answer);
