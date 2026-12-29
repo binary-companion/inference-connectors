@@ -28,7 +28,11 @@ Wire rules: exactly the caller's choice IDs are sent, never an added `unknown` o
 Do not tag by hand. Every push to `main` that is not docs-only publishes the next `X.Y.Z` tag and GitHub release
 (`.github/workflows/release.yml`). Only `README.md` and `docs/**/*.md` count as documentation (legal and licensing
 files do not). The bump is a patch unless a pull request merged since the latest tag carries `semver:minor` or
-`semver:major`; a breaking change to the public API needs a label. `Cargo.toml` stays at `0.0.0`, so consumers pin
-by `tag` only. A manual `Release` dispatch on `main` with a `version` recovers a missing release.
+`semver:major`; a breaking change to the public API needs a label.
+
+The tag goes on a release commit (subject `Release X.Y.Z`) that writes the version into `Cargo.toml` and `Cargo.lock`,
+so tagged source declares its own version from the first release after `0.2.1`; `main` keeps `0.0.0`. That commit is on
+no branch: find the latest release with `scripts/release/release-tags.py`, not `git tag --merged`. A manual `Release`
+dispatch on `main` with a `version` recovers a missing release (re-running the push run skips a tagged commit).
 
 Licensed under [MIT](LICENSE).
