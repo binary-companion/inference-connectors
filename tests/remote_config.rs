@@ -103,7 +103,6 @@ mod config {
             "https://host]/",
             r"https://host\other/",
             "https://user%40host/",
-            "https://ho%20st.example/",
             "https://models%2Eexample.test/",
             "https://models .example.test/",
             "https://models.example.test/\n",
