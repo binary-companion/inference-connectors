@@ -9,12 +9,10 @@ pub(super) fn selector(
     expected_type: &str,
     allowed: &Choices,
 ) -> Result<ChoiceId, FailureReason> {
-    if json::get(block, "type").and_then(Value::as_str) != Some(expected_type) {
+    if json::text(block, "type") != Some(expected_type) {
         return Err(FailureReason::InvalidOutput);
     }
-    let text = json::get(block, "text")
-        .and_then(Value::as_str)
-        .ok_or(FailureReason::InvalidOutput)?;
+    let text = json::text(block, "text").ok_or(FailureReason::InvalidOutput)?;
     let doc = json::parse(text.as_bytes()).ok_or(FailureReason::InvalidOutput)?;
     match doc.as_object() {
         Some(o) if o.len() == 1 => select(o.get("choice"), allowed),

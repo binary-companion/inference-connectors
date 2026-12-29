@@ -22,16 +22,12 @@ pub(super) fn encode(model: &str, req: &DecisionRequest) -> Value {
 }
 
 pub(super) fn decode(doc: &Value, allowed: &Choices) -> Result<ChoiceId, FailureReason> {
-    let items: &[Value] = json::get(doc, "output")
-        .and_then(Value::as_array)
-        .map_or(&[], Vec::as_slice);
+    let items: &[Value] = json::array(doc, "output").unwrap_or(&[]);
     fn parts(item: &Value) -> &[Value] {
-        json::get(item, "content")
-            .and_then(Value::as_array)
-            .map_or(&[], Vec::as_slice)
+        json::array(item, "content").unwrap_or(&[])
     }
     fn type_of(v: &Value) -> Option<&str> {
-        json::get(v, "type").and_then(Value::as_str)
+        json::text(v, "type")
     }
 
     // A refusal wins over everything else, including a valid-looking choice.
@@ -42,18 +38,16 @@ pub(super) fn decode(doc: &Value, allowed: &Choices) -> Result<ChoiceId, Failure
     if refused {
         return Err(FailureReason::Refused);
     }
-    match json::get(doc, "status").and_then(Value::as_str) {
+    match json::text(doc, "status") {
         Some("completed") => {}
         Some("failed") => return Err(FailureReason::ProviderError),
         Some("incomplete") => {
-            let reason = json::get(doc, "incomplete_details").and_then(|d| json::get(d, "reason"));
-            return Err(
-                if reason.and_then(Value::as_str) == Some("content_filter") {
-                    FailureReason::Refused
-                } else {
-                    FailureReason::InvalidOutput
-                },
-            );
+            let reason = json::get(doc, "incomplete_details").and_then(|d| json::text(d, "reason"));
+            return Err(if reason == Some("content_filter") {
+                FailureReason::Refused
+            } else {
+                FailureReason::InvalidOutput
+            });
         }
         _ => return Err(FailureReason::InvalidOutput),
     }

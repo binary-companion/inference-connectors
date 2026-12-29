@@ -22,20 +22,18 @@ pub(super) fn encode(model: &str, req: &DecisionRequest) -> Value {
 }
 
 pub(super) fn decode(doc: &Value, allowed: &Choices) -> Result<ChoiceId, FailureReason> {
-    if json::get(doc, "type").and_then(Value::as_str) == Some("error") {
+    if json::text(doc, "type") == Some("error") {
         return Err(FailureReason::ProviderError);
     }
     // A refusal stop wins over any content, including a valid-looking choice.
-    match json::get(doc, "stop_reason").and_then(Value::as_str) {
+    match json::text(doc, "stop_reason") {
         Some("refusal") => return Err(FailureReason::Refused),
         Some("end_turn") => {}
         // `max_tokens` truncation, `pause_turn`, `tool_use`, or absent.
         _ => return Err(FailureReason::InvalidOutput),
     }
-    let blocks = json::get(doc, "content")
-        .and_then(Value::as_array)
-        .ok_or(FailureReason::InvalidOutput)?;
-    match blocks.as_slice() {
+    let blocks = json::array(doc, "content").ok_or(FailureReason::InvalidOutput)?;
+    match blocks {
         [block] => selector(block, "text", allowed),
         _ => Err(FailureReason::InvalidOutput),
     }
