@@ -63,6 +63,16 @@ pub(super) fn get<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
     v.as_object()?.get(key)
 }
 
+/// `value[key]` as a string, if `value` is an object and the member is a string.
+pub(super) fn text<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
+    get(v, key).and_then(Value::as_str)
+}
+
+/// `value[key]` as an array slice, if `value` is an object and the member is an array.
+pub(super) fn array<'a>(v: &'a Value, key: &str) -> Option<&'a [Value]> {
+    get(v, key).and_then(Value::as_array).map(Vec::as_slice)
+}
+
 /// True when `key` is present with a value other than `null`.
 pub(super) fn present(v: &Value, key: &str) -> bool {
     get(v, key).is_some_and(|x| !x.is_null())
