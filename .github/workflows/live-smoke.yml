@@ -1,0 +1,43 @@
+# Smoke tests against the real provider APIs, so provider drift gets caught. It never runs on pull requests: there is
+# no pull_request trigger. Keys come from the `live-smoke` environment, which should be limited to `main`.
+# The weekly run is off until the repository variable LIVE_SMOKE is `true`. A manual run does not need it.
+name: Live smoke
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: live-smoke
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.LIVE_SMOKE == 'true')
+    runs-on: ubuntu-latest
+    environment: live-smoke
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        provider: [openai, anthropic, jev]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Build the tests (no keys in the environment)
+        run: cargo test --locked --features remote --test remote_live --no-run
+      - name: Live smoke test
+        env:
+          PROVIDER: ${{ matrix.provider }}
+          OPENAI_API_KEY: ${{ matrix.provider == 'openai' && secrets.OPENAI_API_KEY || '' }}
+          ANTHROPIC_API_KEY: ${{ matrix.provider == 'anthropic' && secrets.ANTHROPIC_API_KEY || '' }}
+          TYPESAFE_API_KEY: ${{ matrix.provider == 'jev' && secrets.TYPESAFE_API_KEY || '' }}
+        run: cargo test --locked --features remote --test remote_live -- --ignored --exact "$PROVIDER" --nocapture

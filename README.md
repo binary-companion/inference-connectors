@@ -1,8 +1,20 @@
 # Inference Connectors
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/binary-companion/inference-connectors/badge)](https://scorecard.dev/viewer/?uri=github.com/binary-companion/inference-connectors)
+[![OSPS Baseline](https://github.com/binary-companion/inference-connectors/actions/workflows/osps-baseline.yml/badge.svg?branch=main)](https://github.com/binary-companion/inference-connectors/actions/workflows/osps-baseline.yml)
+
 Portable typed decisions. Versions are the release tags (GitHub source releases; nothing is published to crates.io).
 
 Roadmap and issues are tracked in the [Libraries project](https://github.com/orgs/binary-companion/projects/2).
+
+## Documentation
+
+- [User guide](docs/user-guide.md) — install, configuration, basic use and warnings
+- [Architecture](docs/architecture.md) and [threat model](docs/threat-model.md)
+- [Security policy](SECURITY.md), [security assessment](docs/security-assessment.md) and [public advisories](docs/security-advisories.md)
+- [Contributing](CONTRIBUTING.md), [governance](GOVERNANCE.md) and [support](SUPPORT.md)
+- [Dependency management](docs/dependency-management.md), [vulnerability management](docs/vulnerability-management.md) and [VEX](docs/vex.md)
+- [Release verification](docs/release-verification.md) and [changelog](CHANGELOG.md)
 
 The library builds on Rust 1.85 or later; the tests need a newer toolchain (see `rust-toolchain.toml`).
 
@@ -24,12 +36,32 @@ The host supplies a `remote::Transport` (one request in, status, headers and bod
 
 Wire rules: exactly the caller's choice IDs are sent, never an added `unknown` or abstention choice; a reply is accepted only if its selector equals a sent ID exactly (case and whitespace variants are `InvalidOutput`); evidence travels in its own field or content block, never in the instruction text; the decision ID is not sent; one decision per request, with no retry, fallback or model substitution; confidence and probabilities are ignored. Refusals (even beside a valid-looking choice), truncation, malformed or schema-violating output are failures, and non-2xx statuses (auth, rate limit, server error) are `ProviderError`. Adapters never produce `Cancelled`, `TimedOut` or `Abstained`. The reported identity is the configured provider ID and model identifier, even when a provider resolves an alias to a version. See the `remote` module docs for the full table.
 
+## Live smoke tests
+
+`tests/remote_live.rs` sends one made-up question to each real provider, to catch API drift. The tests are ignored
+by default, need `curl` and a real key, and cost a little money:
+
+```sh
+ANTHROPIC_API_KEY=... cargo test --locked --features remote --test remote_live -- --ignored --exact anthropic
+```
+
+Use `openai` with `OPENAI_API_KEY`, or `jev` with `TYPESAFE_API_KEY`. The `Live smoke` workflow runs all three from
+`main`, never on pull requests: by hand, or weekly once the repository variable `LIVE_SMOKE` is `true`. It reads the
+three keys from the `live-smoke` environment.
+
 ## Releases
 
 Do not tag by hand. Every push to `main` that is not docs-only publishes the next `X.Y.Z` tag and GitHub release
 (`.github/workflows/release.yml`). Only `README.md` and `docs/**/*.md` count as documentation (legal and licensing
 files do not). The bump is a patch unless a pull request merged since the latest tag carries `semver:minor` or
-`semver:major`; a breaking change to the public API needs a label. `Cargo.toml` stays at `0.0.0`, so consumers pin
-by `tag` only. A manual `Release` dispatch on `main` with a `version` recovers a missing release.
+`semver:major`; a breaking change to the public API needs a label.
+
+The tag goes on a release commit (subject `Release X.Y.Z`) that writes the version into `Cargo.toml` and `Cargo.lock`,
+so tagged source declares its own version from the first release after `0.2.1`; `main` keeps `0.0.0`. That commit is on
+no branch: find the latest release with `scripts/release/release-tags.py`, not `git tag --merged`. A manual `Release`
+dispatch on `main` with a `version` recovers a missing release (re-running the push run skips a tagged commit).
+Each release publishes a source archive, a `SHA256SUMS` manifest and a GitHub build-provenance
+attestation for both; see [docs/release-verification.md](docs/release-verification.md) for
+verification commands and the expected signer identity.
 
 Licensed under [MIT](LICENSE).

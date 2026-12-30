@@ -119,4 +119,6 @@ jobs:
         run: |
           scripts/release/tests/test-next-version.sh
           PYTHON="$PWD/build/venv/bin/python" scripts/release/tests/test-release-version-step.sh
+          build/venv/bin/python -m unittest discover -s scripts/release/tests -p 'test_*.py'
+          PYTHON="$PWD/build/venv/bin/python" scripts/release/tests/test-tag-release-commit.sh
           build/venv/bin/python -m unittest discover -s scripts/ci/tests -p 'test_*.py'

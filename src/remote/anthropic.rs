@@ -8,13 +8,17 @@ use serde_json::{Value, json};
 /// The protocol version header. It is protocol data, not a credential.
 pub(super) const VERSION: &str = "2023-06-01";
 
+/// Room for thinking. Current models think by default, and thinking counts
+/// toward `max_tokens`. It is a ceiling: only tokens used are billed.
+const THINKING_ROOM: usize = 16_000;
+
 pub(super) fn encode(model: &str, req: &DecisionRequest) -> Value {
     let evidence = evidence_texts(req, "text");
     let longest_id = req.choices.items().iter().map(|c| c.id.0.len()).max();
     json!({
         "model": model,
-        // A selector token is at most one per byte; leave room for the JSON wrapper.
-        "max_tokens": 1024 + longest_id.unwrap_or(0),
+        // A selector token is at most one per byte; the JSON wrapper fits in the room.
+        "max_tokens": THINKING_ROOM + longest_id.unwrap_or(0),
         "system": instructions(req),
         "messages": [{ "role": "user", "content": evidence }],
         "output_config": { "format": { "type": "json_schema", "schema": schema(req) } },
@@ -33,8 +37,15 @@ pub(super) fn decode(doc: &Value, allowed: &Choices) -> Result<ChoiceId, Failure
         _ => return Err(FailureReason::InvalidOutput),
     }
     let blocks = json::array(doc, "content").ok_or(FailureReason::InvalidOutput)?;
-    match blocks {
-        [block] => selector(block, "text", allowed),
+    // Reasoning is never the answer.
+    let mut answers = blocks.iter().filter(|block| {
+        !matches!(
+            json::text(block, "type"),
+            Some("thinking" | "redacted_thinking")
+        )
+    });
+    match (answers.next(), answers.next()) {
+        (Some(block), None) => selector(block, "text", allowed),
         _ => Err(FailureReason::InvalidOutput),
     }
 }
