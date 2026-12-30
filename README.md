@@ -1,6 +1,7 @@
 # Inference Connectors
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/binary-companion/inference-connectors/badge)](https://scorecard.dev/viewer/?uri=github.com/binary-companion/inference-connectors)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/19021/baseline)](https://www.bestpractices.dev/projects/19021)
 [![OSPS Baseline](https://github.com/binary-companion/inference-connectors/actions/workflows/osps-baseline.yml/badge.svg?branch=main)](https://github.com/binary-companion/inference-connectors/actions/workflows/osps-baseline.yml)
 
 Portable typed decisions. Versions are the release tags (GitHub source releases; nothing is published to crates.io).
