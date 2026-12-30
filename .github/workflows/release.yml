@@ -99,6 +99,14 @@ jobs:
           # a commit), so a hand-made tag on a side branch cannot over- or under-bump this release. Never
           # `git tag --merged`: it cannot see release commits.
           latest="$(scripts/release/release-tags.py latest --ref "$SHA")"
+          # An old run rerun after a later commit was released: that release is not in this commit's history, so the
+          # version computed here could be the one it already has, or a lower one. Its release contains this commit.
+          later="$(scripts/release/release-tags.py containing --sha "$SHA")"
+          if [ -n "$later" ]; then
+            echo "::notice::$later was released from a later commit that contains this one; nothing to release."
+            echo "version=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ -z "$OVERRIDE" ]; then
             tagged="$(scripts/release/release-tags.py at --sha "$SHA")"
             if [ -n "$tagged" ]; then
@@ -183,7 +191,8 @@ jobs:
 
   sign:
     needs: publish
-    if: ${{ !cancelled() && needs.publish.outputs.version != '' }}
+    # A publish job that failed still has its version output; signing then would attest a commit this run did not release.
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.publish.outputs.version != '' }}
     runs-on: ubuntu-latest
     environment: publish
     permissions:

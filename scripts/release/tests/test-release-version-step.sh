@@ -319,4 +319,37 @@ assert tag['run'] == 'scripts/release/tag-release-commit.sh "$VERSION" "$SHA" Ca
 assert release['run'] == 'gh release create "$VERSION" --verify-tag --title "$VERSION" --generate-notes', release['run']
 PY
 
+# A failed run rerun after a later commit was released: its old history does not show that release, so without a check
+# it computes that version again, or a lower one, and publishes old code. Nothing is released.
+new_repo; tag 1.0.0; commit one; old="$(git -C "$R" rev-parse HEAD)"; commit two; tag 1.0.1
+git -C "$R" checkout -q "$old"; run_step ""
+check "rerun older than a release" 0 "version=" 0
+grep -q '^::notice::1.0.1 ' "$STUB/stdout" || fail "rerun older than a release: the notice does not name 1.0.1"
+new_repo; tag 1.0.0; commit one; old="$(git -C "$R" rev-parse HEAD)"; commit two; tag 1.1.0
+git -C "$R" checkout -q "$old"; run_step ""
+check "rerun older than a minor release" 0 "version=" 0
+# ...also when the old run was a dispatch with a version,
+new_repo; tag 1.0.0; commit one; old="$(git -C "$R" rev-parse HEAD)"; commit two; tag 1.0.2
+git -C "$R" checkout -q "$old"; run_step "1.0.1"
+check "rerun of an override older than a release" 0 "version=" 0
+# ...while a later tag that is not a version does not count.
+new_repo; tag 1.0.0; commit one; old="$(git -C "$R" rev-parse HEAD)"; commit two; tag 2.0.0-alpha.1
+git -C "$R" checkout -q "$old"; run_step ""
+check "a later prerelease tag does not count" 0 "version=1.0.1" 1
+
+# ...including a release tagged on its release commit.
+new_repo; tag 1.0.0; commit one; old="$(git -C "$R" rev-parse HEAD)"; commit two; release_commit 1.0.1
+git -C "$R" checkout -q "$old"; run_step ""
+check "rerun older than a release commit" 0 "version=" 0
+
+# A failed publish job still has its version output, so signing must also require its success: otherwise it attests an
+# archive for a commit this run did not release.
+"$PYTHON" - "$WORKFLOW" <<'PY'
+import sys, yaml
+job = yaml.safe_load(open(sys.argv[1]))['jobs']['sign']
+condition = ' '.join(job['if'].split())
+assert condition == "${{ !cancelled() && needs.publish.result == 'success' && needs.publish.outputs.version != '' }}", \
+    f'job sign must run only after a successful publish: {condition}'
+PY
+
 echo PASS

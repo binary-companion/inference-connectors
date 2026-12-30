@@ -17,6 +17,7 @@ Usage (from inside the repository):
   release-tags.py latest --ref REF   the highest belonging version (empty when none)
   release-tags.py at     --sha SHA   the highest strict version whose source commit is SHA (empty when none)
   release-tags.py source --tag TAG   the source commit of TAG (any tag name, prereleases included)
+  release-tags.py containing --sha SHA  the highest strict version released from a later commit that contains SHA
 """
 import re
 import subprocess
@@ -92,6 +93,15 @@ def at(sha):
     return ''
 
 
+def containing(sha):
+    full = git('rev-parse', '--verify', f'{sha}^{{commit}}').stdout.strip()
+    for tag in strict_tags():
+        source = source_of(tag)
+        if source and source != full and is_ancestor(full, source):
+            return tag
+    return ''
+
+
 def option(args, name):
     if name not in args or args.index(name) + 1 >= len(args):
         print(__doc__, file=sys.stderr)
@@ -113,6 +123,8 @@ def main(argv):
         print(at(option(args, '--sha')))
     elif command == 'source':
         print(source_of(option(args, '--tag')) or '')
+    elif command == 'containing':
+        print(containing(option(args, '--sha')))
     else:
         print(__doc__, file=sys.stderr)
         return 2
