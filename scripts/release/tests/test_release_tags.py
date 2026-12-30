@@ -97,6 +97,33 @@ class ReleaseTagsTests(unittest.TestCase):
         self.assertEqual(r.out('source', '--tag', '1.4.0'), r.git('rev-parse', 'HEAD'))
         self.assertEqual(r.out('at', '--sha', parent), '')
 
+    def test_containing_names_the_release_of_a_later_commit(self):
+        r = self.repo()
+        c1 = r.commit()
+        c2 = r.commit()
+        r.git('checkout', '-q', '--detach', c2)
+        r.commit('Cargo.toml', 'Release 2.1.0')
+        r.git('tag', '2.1.0')
+        r.git('checkout', '-q', 'main')
+        c3 = r.commit()
+        r.git('tag', '2.2.0')
+        c4 = r.commit()
+        self.assertEqual(r.out('containing', '--sha', c1), '2.2.0')
+        self.assertEqual(r.out('containing', '--sha', c2), '2.2.0')
+        # A release of the commit itself is not a later one.
+        self.assertEqual(r.out('containing', '--sha', c3), '')
+        self.assertEqual(r.out('containing', '--sha', c4), '')
+
+    def test_containing_ignores_a_tag_on_a_side_branch(self):
+        r = self.repo()
+        c1 = r.commit()
+        r.git('checkout', '-q', '-b', 'side')
+        r.commit('other.txt'); r.git('tag', '9.0.0')
+        r.git('checkout', '-q', 'main')
+        c2 = r.commit()
+        self.assertEqual(r.out('containing', '--sha', c1), '')
+        self.assertEqual(r.out('containing', '--sha', c2), '')
+
     def test_a_side_branch_commit_or_a_merge_commit_does_not_belong(self):
         r = self.repo()
         base = r.commit()

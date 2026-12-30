@@ -60,6 +60,8 @@ The tag goes on a release commit (subject `Release X.Y.Z`) that writes the versi
 so tagged source declares its own version from the first release after `0.2.1`; `main` keeps `0.0.0`. That commit is on
 no branch: find the latest release with `scripts/release/release-tags.py`, not `git tag --merged`. A manual `Release`
 dispatch on `main` with a `version` recovers a missing release (re-running the push run skips a tagged commit).
+A failed run rerun after a later commit was released does nothing. A rerun uses the workflow of its own commit, so do
+not rerun a failed run from before that check once a later version is out.
 Each release publishes a source archive, a `SHA256SUMS` manifest and a GitHub build-provenance
 attestation for both; see [docs/release-verification.md](docs/release-verification.md) for
 verification commands and the expected signer identity.

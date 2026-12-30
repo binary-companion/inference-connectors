@@ -17,6 +17,8 @@ Usage (from inside the repository):
   release-tags.py latest --ref REF   the highest belonging version (empty when none)
   release-tags.py at     --sha SHA   the highest strict version whose source commit is SHA (empty when none)
   release-tags.py source --tag TAG   the source commit of TAG (any tag name, prereleases included)
+  release-tags.py containing --sha SHA  the highest strict version released from a later commit that contains SHA and
+                                      whose source commit is on main
 """
 import re
 import subprocess
@@ -92,6 +94,24 @@ def at(sha):
     return ''
 
 
+def main_ref():
+    """origin's main, else the local main branch: a rerun may still have its local main at the old commit."""
+    for ref in ('refs/remotes/origin/main', 'refs/heads/main'):
+        if git('rev-parse', '-q', '--verify', ref, check=False).returncode == 0:
+            return ref
+    raise RuntimeError('no main branch found; cannot tell which release tags are on main')
+
+
+def containing(sha):
+    full = git('rev-parse', '--verify', f'{sha}^{{commit}}').stdout.strip()
+    main = main_ref()
+    for tag in strict_tags():
+        source = source_of(tag)
+        if source and source != full and is_ancestor(full, source) and is_ancestor(source, main):
+            return tag
+    return ''
+
+
 def option(args, name):
     if name not in args or args.index(name) + 1 >= len(args):
         print(__doc__, file=sys.stderr)
@@ -113,6 +133,8 @@ def main(argv):
         print(at(option(args, '--sha')))
     elif command == 'source':
         print(source_of(option(args, '--tag')) or '')
+    elif command == 'containing':
+        print(containing(option(args, '--sha')))
     else:
         print(__doc__, file=sys.stderr)
         return 2
