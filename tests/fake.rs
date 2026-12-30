@@ -2,6 +2,9 @@
 use inference_connectors::*;
 mod support;
 use support::*;
+
+verdict_tests!(answer);
+
 fn answer(r: &DecisionRequest, out: DecisionOutcome) -> DecisionOutcome {
     let mut reg = SendRegistry::default();
     reg.register(Box::new(fake::FakeProvider {

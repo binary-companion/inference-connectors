@@ -1,6 +1,7 @@
 //! Anthropic Messages API with Structured Outputs (`output_config.format`).
 
-use super::{evidence_texts, instructions, json, schema, selector};
+use super::json;
+use super::structured::{evidence_texts, instructions, schema, selector};
 use crate::{ChoiceId, Choices, DecisionRequest, FailureReason};
 use serde_json::{Value, json};
 
@@ -12,10 +13,7 @@ pub(super) const VERSION: &str = "2023-06-01";
 const THINKING_ROOM: usize = 16_000;
 
 pub(super) fn encode(model: &str, req: &DecisionRequest) -> Value {
-    let evidence: Vec<Value> = evidence_texts(req)
-        .into_iter()
-        .map(|t| json!({ "type": "text", "text": t }))
-        .collect();
+    let evidence = evidence_texts(req, "text");
     let longest_id = req.choices.items().iter().map(|c| c.id.0.len()).max();
     json!({
         "model": model,
@@ -28,38 +26,26 @@ pub(super) fn encode(model: &str, req: &DecisionRequest) -> Value {
 }
 
 pub(super) fn decode(doc: &Value, allowed: &Choices) -> Result<ChoiceId, FailureReason> {
-    if !doc.is_object() {
-        return Err(FailureReason::InvalidOutput);
-    }
-    if json::get(doc, "type").and_then(Value::as_str) == Some("error")
-        || json::present(doc, "error")
-    {
+    if json::text(doc, "type") == Some("error") {
         return Err(FailureReason::ProviderError);
     }
     // A refusal stop wins over any content, including a valid-looking choice.
-    match json::get(doc, "stop_reason").and_then(Value::as_str) {
+    match json::text(doc, "stop_reason") {
         Some("refusal") => return Err(FailureReason::Refused),
         Some("end_turn") => {}
         // `max_tokens` truncation, `pause_turn`, `tool_use`, or absent.
         _ => return Err(FailureReason::InvalidOutput),
     }
-    let blocks = json::get(doc, "content")
-        .and_then(Value::as_array)
-        .ok_or(FailureReason::InvalidOutput)?;
-    let mut texts = Vec::new();
-    for block in blocks {
-        match (
-            json::get(block, "type").and_then(Value::as_str),
-            json::get(block, "text"),
-        ) {
-            (Some("text"), Some(Value::String(t))) => texts.push(t.as_str()),
-            // Reasoning is never the answer.
-            (Some("thinking" | "redacted_thinking"), _) => {}
-            _ => return Err(FailureReason::InvalidOutput),
-        }
-    }
-    match texts.as_slice() {
-        [text] => selector(text, allowed),
+    let blocks = json::array(doc, "content").ok_or(FailureReason::InvalidOutput)?;
+    // Reasoning is never the answer.
+    let mut answers = blocks.iter().filter(|block| {
+        !matches!(
+            json::text(block, "type"),
+            Some("thinking" | "redacted_thinking")
+        )
+    });
+    match (answers.next(), answers.next()) {
+        (Some(block), None) => selector(block, "text", allowed),
         _ => Err(FailureReason::InvalidOutput),
     }
 }

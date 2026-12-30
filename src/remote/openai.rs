@@ -1,14 +1,12 @@
 //! OpenAI Responses API with Structured Outputs (`text.format`).
 
-use super::{evidence_texts, instructions, json, schema, selector};
+use super::json;
+use super::structured::{evidence_texts, instructions, schema, selector};
 use crate::{ChoiceId, Choices, DecisionRequest, FailureReason};
 use serde_json::{Value, json};
 
 pub(super) fn encode(model: &str, req: &DecisionRequest) -> Value {
-    let evidence: Vec<Value> = evidence_texts(req)
-        .into_iter()
-        .map(|t| json!({ "type": "input_text", "text": t }))
-        .collect();
+    let evidence = evidence_texts(req, "input_text");
     json!({
         "model": model,
         "instructions": instructions(req),
@@ -24,75 +22,48 @@ pub(super) fn encode(model: &str, req: &DecisionRequest) -> Value {
 }
 
 pub(super) fn decode(doc: &Value, allowed: &Choices) -> Result<ChoiceId, FailureReason> {
-    if !doc.is_object() {
-        return Err(FailureReason::InvalidOutput);
+    let items: &[Value] = json::array(doc, "output").unwrap_or(&[]);
+    fn parts(item: &Value) -> Option<&[Value]> {
+        json::array(item, "content")
     }
-    if json::present(doc, "error") {
-        return Err(FailureReason::ProviderError);
+    fn type_of(v: &Value) -> Option<&str> {
+        json::text(v, "type")
     }
-    let items: &[Value] = json::get(doc, "output")
-        .and_then(Value::as_array)
-        .map_or(&[], Vec::as_slice);
-    let parts = |item: &Value| -> Vec<Value> {
-        json::get(item, "content")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default()
-    };
-    let type_of = |v: &Value| {
-        json::get(v, "type")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-    };
 
     // A refusal wins over everything else, including a valid-looking choice.
     let refused = items.iter().any(|item| {
-        type_of(item).as_deref() == Some("refusal")
+        type_of(item) == Some("refusal")
             || parts(item)
-                .iter()
-                .any(|p| type_of(p).as_deref() == Some("refusal"))
+                .is_some_and(|content| content.iter().any(|p| type_of(p) == Some("refusal")))
     });
     if refused {
         return Err(FailureReason::Refused);
     }
-    match json::get(doc, "status").and_then(Value::as_str) {
+    match json::text(doc, "status") {
         Some("completed") => {}
         Some("failed") => return Err(FailureReason::ProviderError),
         Some("incomplete") => {
-            let reason = json::get(doc, "incomplete_details").and_then(|d| json::get(d, "reason"));
-            return Err(
-                if reason.and_then(Value::as_str) == Some("content_filter") {
-                    FailureReason::Refused
-                } else {
-                    FailureReason::InvalidOutput
-                },
-            );
+            let reason = json::get(doc, "incomplete_details").and_then(|d| json::text(d, "reason"));
+            return Err(if reason == Some("content_filter") {
+                FailureReason::Refused
+            } else {
+                FailureReason::InvalidOutput
+            });
         }
         _ => return Err(FailureReason::InvalidOutput),
     }
 
-    let mut texts = Vec::new();
+    let mut output = None;
     for item in items {
-        match type_of(item).as_deref() {
+        match type_of(item) {
             Some("reasoning") => {}
-            Some("message") => {
-                // Missing, null, non-array and empty content all arrive empty.
-                let content = parts(item);
-                if content.is_empty() {
-                    return Err(FailureReason::InvalidOutput);
-                }
-                for part in content {
-                    match (type_of(&part).as_deref(), json::get(&part, "text")) {
-                        (Some("output_text"), Some(Value::String(t))) => texts.push(t.clone()),
-                        _ => return Err(FailureReason::InvalidOutput),
-                    }
-                }
-            }
+            Some("message") => match parts(item) {
+                Some([part]) if output.is_none() => output = Some(part),
+                _ => return Err(FailureReason::InvalidOutput),
+            },
             _ => return Err(FailureReason::InvalidOutput),
         }
     }
-    match texts.as_slice() {
-        [text] => selector(text, allowed),
-        _ => Err(FailureReason::InvalidOutput),
-    }
+    let block = output.ok_or(FailureReason::InvalidOutput)?;
+    selector(block, "output_text", allowed)
 }
