@@ -114,6 +114,16 @@ class ReleaseTagsTests(unittest.TestCase):
         self.assertEqual(r.out('containing', '--sha', c3), '')
         self.assertEqual(r.out('containing', '--sha', c4), '')
 
+    def test_containing_ignores_a_tag_on_a_side_branch(self):
+        r = self.repo()
+        c1 = r.commit()
+        r.git('checkout', '-q', '-b', 'side')
+        r.commit('other.txt'); r.git('tag', '9.0.0')
+        r.git('checkout', '-q', 'main')
+        c2 = r.commit()
+        self.assertEqual(r.out('containing', '--sha', c1), '')
+        self.assertEqual(r.out('containing', '--sha', c2), '')
+
     def test_a_side_branch_commit_or_a_merge_commit_does_not_belong(self):
         r = self.repo()
         base = r.commit()
