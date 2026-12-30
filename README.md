@@ -32,6 +32,19 @@ The host supplies a `remote::Transport` (one request in, status, headers and bod
 
 Wire rules: exactly the caller's choice IDs are sent, never an added `unknown` or abstention choice; a reply is accepted only if its selector equals a sent ID exactly (case and whitespace variants are `InvalidOutput`); evidence travels in its own field or content block, never in the instruction text; the decision ID is not sent; one decision per request, with no retry, fallback or model substitution; confidence and probabilities are ignored. Refusals (even beside a valid-looking choice), truncation, malformed or schema-violating output are failures, and non-2xx statuses (auth, rate limit, server error) are `ProviderError`. Adapters never produce `Cancelled`, `TimedOut` or `Abstained`. The reported identity is the configured provider ID and model identifier, even when a provider resolves an alias to a version. See the `remote` module docs for the full table.
 
+## Live smoke tests
+
+`tests/remote_live.rs` sends one made-up question to each real provider, to catch API drift. The tests are ignored
+by default, need `curl` and a real key, and cost a little money:
+
+```sh
+ANTHROPIC_API_KEY=... cargo test --locked --features remote --test remote_live -- --ignored --exact anthropic
+```
+
+Use `openai` with `OPENAI_API_KEY`, or `jev` with `TYPESAFE_API_KEY`. The `Live smoke` workflow runs all three from
+`main`, never on pull requests: by hand, or weekly once the repository variable `LIVE_SMOKE` is `true`. It reads the
+three keys from the `live-smoke` environment.
+
 ## Releases
 
 Do not tag by hand. Every push to `main` that is not docs-only publishes the next `X.Y.Z` tag and GitHub release
